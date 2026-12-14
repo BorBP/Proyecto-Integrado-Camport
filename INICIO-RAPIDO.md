@@ -69,8 +69,8 @@ Una vez iniciados los 3 servicios:
 
 | Usuario | Email | Contraseña | Rol |
 |---------|-------|------------|-----|
-| admin | admin@ganado.com | admin123 | Administrador |
-| trabajador | trabajador@ganado.com | trabajador123 | Usuario |
+| admin | admin@camport.local | Definida en entorno o generada al poblar | Administrador |
+| trabajador | trabajador@camport.local | Definida en entorno o generada al poblar | Usuario |
 
 ---
 
