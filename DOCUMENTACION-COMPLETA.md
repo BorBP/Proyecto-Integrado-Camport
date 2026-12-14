@@ -77,7 +77,7 @@ Este comando inicia automáticamente:
 
 **Acceder al sistema:**
 - 🌐 **Frontend:** http://localhost:3000
-- 👤 **Login:** `admin` / `admin123`
+- 👤 **Login:** `admin` (contraseña configurada por entorno o generada por `populate_db.py`)
 
 ### Opción 2: Inicio Manual (3 Terminales)
 
@@ -118,11 +118,11 @@ npm install
 
 **Administrador:**
 - Usuario: `admin`
-- Contraseña: `admin123`
+- Contraseña: `SEED_ADMIN_PASSWORD` (o generada automáticamente al ejecutar `populate_db.py`)
 
 **Trabajador:**
 - Usuario: `trabajador`
-- Contraseña: `trabajador123`
+- Contraseña: `SEED_TRABAJADOR_PASSWORD` (o generada automáticamente al ejecutar `populate_db.py`)
 
 ---
 

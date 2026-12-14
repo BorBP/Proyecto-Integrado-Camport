@@ -4,6 +4,8 @@ __pycache__/
 *$py.class
 *.so
 .Python
+.venv/
+backend/.venv/
 env/
 venv/
 ENV/
@@ -33,12 +35,20 @@ db.sqlite3-journal
 media/
 staticfiles/
 
+# Entorno y secretos
+.env
+.env.*
+!.env.example
+
+# Cobertura
+.coverage
+htmlcov/
+
 # Node
 node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-package-lock.json
 .npm
 .eslintcache
 
@@ -57,7 +67,6 @@ package-lock.json
 CAMBIO-*.txt
 RESUMEN-*.txt
 diagnostico.ps1
-test_*.py
 
 # Build artifacts
 *.pyc

@@ -50,7 +50,7 @@ Una vez iniciados los 3 servicios, abre tu navegador:
 
 - **🌐 Aplicación Web:** http://localhost:3000
 - **👤 Usuario:** `admin`
-- **🔑 Contraseña:** `admin123`
+- **🔑 Contraseña:** definida en `backend/.env` (`SEED_ADMIN_PASSWORD`) o generada al ejecutar `python populate_db.py`
 
 ### ¿Qué deberías ver?
 
@@ -203,8 +203,9 @@ El sistema viene con 2 usuarios pre-creados:
 
 | Usuario | Email | Contraseña | Rol |
 |---------|-------|------------|-----|
-| **admin** | admin@ganado.com | admin123 | Administrador completo |
-| **trabajador** | trabajador@ganado.com | trabajador123 | Usuario estándar |
+| **admin** | admin@camport.local | `SEED_ADMIN_PASSWORD` o aleatoria | Administrador completo |
+| **trabajador** | trabajador@camport.local | `SEED_TRABAJADOR_PASSWORD` o aleatoria | Usuario estándar |
+| **simulator** | simulator@camport.local | `SEED_SIMULATOR_PASSWORD` o aleatoria | Cuenta de servicio (`api.add_telemetria`) |
 
 ---
 
