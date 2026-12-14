@@ -1,28 +1,46 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import ReconnectingWebSocket from 'reconnecting-websocket';
 
-const useWebSocket = (url) => {
+const AUTH_CLOSE_CODES = new Set([4001, 4003]);
+
+const useWebSocket = (url, { token, onAuthError } = {}) => {
   const [socket, setSocket] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
   const [lastMessage, setLastMessage] = useState(null);
+  const onAuthErrorRef = useRef(onAuthError);
 
   useEffect(() => {
-    const ws = new ReconnectingWebSocket(url);
+    onAuthErrorRef.current = onAuthError;
+  }, [onAuthError]);
+
+  useEffect(() => {
+    if (!url || !token) {
+      setIsConnected(false);
+      setSocket(null);
+      return undefined;
+    }
+
+    // El JWT viaja en el subprotocolo para no exponerlo en la URL ni en logs
+    const ws = new ReconnectingWebSocket(url, ['bearer', token]);
 
     ws.addEventListener('open', () => {
-      console.log('WebSocket conectado');
       setIsConnected(true);
     });
 
-    ws.addEventListener('close', () => {
-      console.log('WebSocket desconectado');
+    ws.addEventListener('close', (event) => {
       setIsConnected(false);
+      if (AUTH_CLOSE_CODES.has(event.code)) {
+        // Evita reintentos infinitos con un token vencido o rechazado
+        ws.close();
+        if (onAuthErrorRef.current) {
+          onAuthErrorRef.current(event.code);
+        }
+      }
     });
 
     ws.addEventListener('message', (event) => {
       try {
         const data = JSON.parse(event.data);
-        console.log('📩 Mensaje WebSocket recibido:', data);
         setLastMessage(data);
       } catch (error) {
         console.error('Error parsing message:', error);
@@ -38,7 +56,7 @@ const useWebSocket = (url) => {
     return () => {
       ws.close();
     };
-  }, [url]);
+  }, [url, token]);
 
   const sendMessage = useCallback((data) => {
     if (socket && isConnected) {

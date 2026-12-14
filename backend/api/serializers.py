@@ -1,6 +1,43 @@
+import math
+
 from rest_framework import serializers
 
 from .models import Alerta, AlertaUsuario, Animal, Geocerca, Reporte, Telemetria, User
+
+
+def _validate_finite(value):
+    if not math.isfinite(value):
+        raise serializers.ValidationError('El valor debe ser un número finito.')
+    return value
+
+
+class TelemetriaInputSerializer(serializers.Serializer):
+    """Valida la telemetría entrante por WebSocket dentro de rangos físicos (R05)."""
+
+    collar_id = serializers.CharField(max_length=50)
+    latitud = serializers.FloatField(min_value=-90.0, max_value=90.0)
+    longitud = serializers.FloatField(min_value=-180.0, max_value=180.0)
+    temperatura_corporal = serializers.FloatField(min_value=25.0, max_value=48.0)
+    frecuencia_cardiaca = serializers.IntegerField(min_value=10, max_value=260)
+
+    def validate_latitud(self, value):
+        return _validate_finite(value)
+
+    def validate_longitud(self, value):
+        return _validate_finite(value)
+
+    def validate_temperatura_corporal(self, value):
+        return _validate_finite(value)
+
+    def validate_frecuencia_cardiaca(self, value):
+        if isinstance(value, bool):
+            raise serializers.ValidationError('Frecuencia cardíaca inválida.')
+        return value
+
+    def validate_collar_id(self, value):
+        if not Animal.objects.filter(collar_id=value).exists():
+            raise serializers.ValidationError('Collar no registrado.')
+        return value
 
 
 class UserSerializer(serializers.ModelSerializer):

@@ -30,16 +30,21 @@ Fecha: 2025
 """
 
 import asyncio
-import websockets
+import hashlib
 import json
+import os
 import random
 import time
-import hashlib
-from datetime import datetime, timedelta
-from django.core.management.base import BaseCommand
+import urllib.error
+import urllib.parse
+import urllib.request
+
 from asgiref.sync import sync_to_async
+from django.core.management.base import BaseCommand
 from shapely.geometry import Point, Polygon
-from api.models import Animal, Telemetria, Geocerca
+import websockets
+
+from api.models import Animal, Telemetria
 
 
 class VitalSignsManager:
@@ -258,6 +263,76 @@ class Command(BaseCommand):
             default=60,
             help='Segundos de cooldown entre alertas de perímetro (default: 60)'
         )
+        parser.add_argument(
+            '--api-url',
+            type=str,
+            default=os.environ.get('SIMULATOR_API_URL', 'http://localhost:8000/api'),
+            help='URL base de la API HTTP para obtener JWT',
+        )
+        parser.add_argument(
+            '--ws-url',
+            type=str,
+            default=os.environ.get('SIMULATOR_WS_URL', 'ws://localhost:8000/ws/telemetria/'),
+            help='URL del WebSocket de telemetría',
+        )
+        parser.add_argument(
+            '--origin',
+            type=str,
+            default=os.environ.get('SIMULATOR_ORIGIN', ''),
+            help='Header Origin permitido por ALLOWED_HOSTS',
+        )
+        parser.add_argument(
+            '--username',
+            type=str,
+            default=os.environ.get('SIMULATOR_USERNAME', 'simulator'),
+            help='Usuario de cuenta de servicio con permiso api.add_telemetria',
+        )
+        parser.add_argument(
+            '--password',
+            type=str,
+            default=os.environ.get('SIMULATOR_PASSWORD', ''),
+            help='Contraseña de la cuenta de servicio (preferir variable SIMULATOR_PASSWORD)',
+        )
+
+    def _post_json(self, url, payload):
+        body = json.dumps(payload).encode('utf-8')
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={'Content-Type': 'application/json'},
+            method='POST',
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read().decode('utf-8'))
+
+    def obtain_tokens(self):
+        """Obtiene par access/refresh JWT desde /api/token/ usando la cuenta de servicio."""
+        if not self.sim_password:
+            raise RuntimeError(
+                'Falta SIMULATOR_PASSWORD (o --password). '
+                'Configura la cuenta de servicio con manage.py ensure_simulator_user.'
+            )
+        token_url = f"{self.api_url.rstrip('/')}/token/"
+        data = self._post_json(
+            token_url,
+            {'username': self.sim_username, 'password': self.sim_password},
+        )
+        self.access_token = data['access']
+        self.refresh_token = data.get('refresh')
+        return self.access_token
+
+    def refresh_access_token(self):
+        """Renueva el token de acceso o vuelve a autenticarse si el refresh venció."""
+        if self.refresh_token:
+            try:
+                refresh_url = f"{self.api_url.rstrip('/')}/token/refresh/"
+                data = self._post_json(refresh_url, {'refresh': self.refresh_token})
+                self.access_token = data['access']
+                return self.access_token
+            except (urllib.error.URLError, KeyError, ValueError):
+                pass
+        return self.obtain_tokens()
+
     def handle(self, *args, **options):
         self.interval_movement = options['interval_movement']
         self.interval_temperature = options['interval_temperature']
@@ -267,6 +342,15 @@ class Command(BaseCommand):
         self.escape_probability = options['escape_probability']
         self.alert_cooldown_vitals = options['alert_cooldown_vitals']
         self.alert_cooldown_perimeter = options['alert_cooldown_perimeter']
+        self.api_url = options['api_url']
+        self.ws_url = options['ws_url']
+        parsed_api = urllib.parse.urlparse(self.api_url)
+        default_origin = f'{parsed_api.scheme}://{parsed_api.netloc}' if parsed_api.netloc else 'http://localhost:8000'
+        self.ws_origin = options['origin'].strip() or default_origin
+        self.sim_username = options['username']
+        self.sim_password = options['password']
+        self.access_token = None
+        self.refresh_token = None
 
         self.stdout.write(self.style.SUCCESS('=' * 95))
         self.stdout.write(self.style.SUCCESS('CAMPORT V8.0 - SIGNOS VITALES REALISTAS CON INTERVALOS INDEPENDIENTES'))
@@ -294,45 +378,55 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS('Gracias por usar CAMPORT V8.0\n'))
 
     async def run_simulation(self):
-        """Ejecuta simulación con múltiples tasks asíncronos"""
-        uri = 'ws://localhost:8000/ws/telemetria/'
-        
-        # Gestor de signos vitales
+        """Ejecuta simulación autenticada con JWT y renovación automática si el token vence."""
         self.vitals_manager = VitalSignsManager()
-        
-        # Estado compartido
-        self.animal_positions = {}  # {collar_id: {'lat': X, 'lng': Y}}
+        self.animal_positions = {}
         self.black_sheep = None
         self.black_sheep_escaped = False
         self.geofence_coords_cache = {}
-        
-        try:
-            async with websockets.connect(uri) as websocket:
-                self.websocket = websocket
-                self.stdout.write(self.style.SUCCESS('✓ Conectado a WebSocket\n'))
-                
-                # Inicializar datos
-                await self.initialize_simulation()
-                
-                # Crear tasks independientes
-                tasks = [
-                    asyncio.create_task(self.movement_loop(), name='movement'),
-                    asyncio.create_task(self.temperature_loop(), name='temperature'),
-                    asyncio.create_task(self.bpm_loop(), name='bpm'),
-                    asyncio.create_task(self.stats_loop(), name='stats'),
-                    asyncio.create_task(self.response_handler_loop(), name='response_handler'),
-                    asyncio.create_task(self.periodic_alert_check_loop(), name='periodic_alerts')  # NUEVO
-                ]
-                
-                # Ejecutar todos los tasks
-                await asyncio.gather(*tasks)
-                
-        except websockets.exceptions.WebSocketException as e:
-            self.stdout.write(self.style.ERROR(f'\n❌ Error WebSocket: {e}'))
-        except Exception as e:
-            self.stdout.write(self.style.ERROR(f'\n❌ Error: {e}'))
-            import traceback
-            self.stdout.write(traceback.format_exc())
+
+        await asyncio.to_thread(self.obtain_tokens)
+        await self.initialize_simulation()
+
+        while True:
+            try:
+                async with websockets.connect(
+                    self.ws_url,
+                    subprotocols=['bearer', self.access_token],
+                    origin=self.ws_origin,
+                ) as websocket:
+                    self.websocket = websocket
+                    self.stdout.write(self.style.SUCCESS('✓ Conectado a WebSocket autenticado\n'))
+
+                    tasks = [
+                        asyncio.create_task(self.movement_loop(), name='movement'),
+                        asyncio.create_task(self.temperature_loop(), name='temperature'),
+                        asyncio.create_task(self.bpm_loop(), name='bpm'),
+                        asyncio.create_task(self.stats_loop(), name='stats'),
+                        asyncio.create_task(self.response_handler_loop(), name='response_handler'),
+                        asyncio.create_task(self.periodic_alert_check_loop(), name='periodic_alerts'),
+                    ]
+
+                    try:
+                        await asyncio.gather(*tasks)
+                    finally:
+                        for task in tasks:
+                            task.cancel()
+                        await asyncio.gather(*tasks, return_exceptions=True)
+
+            except websockets.exceptions.ConnectionClosed as e:
+                if e.code == 4001:
+                    self.stdout.write(self.style.WARNING('Token JWT expirado, renovando sesión...'))
+                    await asyncio.to_thread(self.refresh_access_token)
+                    continue
+                self.stdout.write(self.style.ERROR(f'\n❌ Conexión WebSocket cerrada ({e.code}): {e.reason}'))
+                break
+            except websockets.exceptions.WebSocketException as e:
+                self.stdout.write(self.style.ERROR(f'\n❌ Error WebSocket: {e}'))
+                break
+            except Exception as e:
+                self.stdout.write(self.style.ERROR(f'\n❌ Error: {e}'))
+                break
 
     async def initialize_simulation(self):
         """Inicializa estado de la simulación"""
@@ -528,18 +622,15 @@ class Command(BaseCommand):
                 await asyncio.sleep(10)
 
     async def response_handler_loop(self):
-        """Loop dedicado para manejar respuestas del WebSocket sin bloquear otros loops"""
+        """Loop dedicado para manejar respuestas del WebSocket sin bloquear otros loops."""
         while True:
             try:
-                # Leer respuestas del WebSocket de forma continua
-                response = await asyncio.wait_for(self.websocket.recv(), timeout=1.0)
-                # Opcional: procesar respuesta si es necesario
-                # Por ahora solo la consumimos para evitar que se acumulen
+                await asyncio.wait_for(self.websocket.recv(), timeout=1.0)
             except asyncio.TimeoutError:
-                # No hay respuesta, continuar
                 pass
-            except Exception as e:
-                # Error en WebSocket, esperar un poco
+            except websockets.exceptions.ConnectionClosed:
+                raise
+            except Exception:
                 await asyncio.sleep(0.5)
     
     async def periodic_alert_check_loop(self):
