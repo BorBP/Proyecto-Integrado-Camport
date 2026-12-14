@@ -1,7 +1,17 @@
-from django.urls import path, include
+from django.conf import settings
+from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from .views import (UserViewSet, AnimalViewSet, TelemetriaViewSet,
-                    GeocercaViewSet, AlertaViewSet, AlertaUsuarioViewSet, ReporteViewSet, simulate_emergency)
+
+from .views import (
+    AlertaUsuarioViewSet,
+    AlertaViewSet,
+    AnimalViewSet,
+    GeocercaViewSet,
+    ReporteViewSet,
+    TelemetriaViewSet,
+    UserViewSet,
+    simulate_emergency,
+)
 
 router = DefaultRouter()
 router.register(r'users', UserViewSet)
@@ -14,5 +24,14 @@ router.register(r'reportes', ReporteViewSet)
 
 urlpatterns = [
     path('', include(router.urls)),
-    path('simulate_emergency/<str:collar_id>/<str:emergency_type>/', simulate_emergency, name='simulate_emergency'),
 ]
+
+# La ruta de simulación solo existe en desarrollo (R06)
+if settings.DEBUG:
+    urlpatterns.append(
+        path(
+            'simulate_emergency/<str:collar_id>/<str:emergency_type>/',
+            simulate_emergency,
+            name='simulate_emergency',
+        )
+    )
