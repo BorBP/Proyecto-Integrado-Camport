@@ -1,16 +1,16 @@
-from datetime import date
 import os
 import random
 import secrets
+from datetime import date
 
 import django
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ganadoproject.settings')
 django.setup()
 
-from django.conf import settings  # noqa: E402
 from api.management.commands.ensure_simulator_user import ensure_simulator_account  # noqa: E402
 from api.models import Animal, Geocerca, Telemetria, User  # noqa: E402
+from django.conf import settings  # noqa: E402
 
 
 def _resolve_password(env_var):

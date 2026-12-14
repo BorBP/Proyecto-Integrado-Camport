@@ -1,6 +1,6 @@
-from datetime import date
 import os
 import secrets
+from datetime import date
 
 from django.contrib.auth.models import Permission
 from django.core.management.base import BaseCommand

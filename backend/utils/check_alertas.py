@@ -1,11 +1,12 @@
 import os
-import sys
+from collections import Counter
+
 import django
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ganadoproject.settings')
 django.setup()
 
-from api.models import Alerta, Animal
+from api.models import Alerta, Animal  # noqa: E402
 
 print("\n\033[1m\033[96m" + "="*80 + "\033[0m")
 print("\033[1m\033[96m" + "VERIFICACIÓN DE ALERTAS EN BASE DE DATOS".center(80) + "\033[0m")
@@ -21,7 +22,7 @@ print(f"\033[92mAlertas activas:\033[0m {alertas_activas}")
 print(f"\033[93mAlertas resueltas:\033[0m {alertas_resueltas}")
 
 # Últimas alertas
-print(f"\n\033[1m\033[96mÚltimas 15 alertas:\033[0m\n")
+print("\n\033[1m\033[96mÚltimas 15 alertas:\033[0m\n")
 alertas = Alerta.objects.all().order_by('-timestamp')[:15]
 
 for alerta in alertas:
@@ -38,7 +39,7 @@ for alerta in alertas:
 # Distribución por tipo
 print("\n\033[1m\033[96mDistribución por tipo de alerta:\033[0m\n")
 tipos = Alerta.objects.values_list('tipo_alerta', flat=True)
-from collections import Counter
+
 distribucion = Counter(tipos)
 
 for tipo, count in distribucion.items():

@@ -3,14 +3,15 @@
 Script de diagnóstico completo del sistema CAMPORT
 """
 import os
+
 import django
+from shapely.geometry import Point, Polygon
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ganadoproject.settings')
 django.setup()
 
-from api.models import Animal, Geocerca, Alerta, Telemetria, AlertaUsuario
-from django.contrib.auth import get_user_model
-from shapely.geometry import Point, Polygon
+from api.models import Alerta, AlertaUsuario, Animal, Geocerca, Telemetria  # noqa: E402
+from django.contrib.auth import get_user_model  # noqa: E402
 
 User = get_user_model()
 
@@ -36,7 +37,7 @@ for geo in geocercas:
     print(f"     - Activa: {geo.activa}")
     print(f"     - Puntos: {len(geo.coordenadas)}")
     print(f"     - Animales asignados: {animales_count}")
-    print(f"     - Coordenadas:")
+    print("     - Coordenadas:")
     for i, coord in enumerate(geo.coordenadas):
         print(f"       Punto {i+1}: Lat {coord['lat']:.6f}, Lng {coord['lng']:.6f}")
     print()
@@ -67,7 +68,7 @@ for animal in animales:
             dentro = polygon.contains(point)
             print(f"     - Estado: {'✅ DENTRO de geocerca' if dentro else '🚨 FUERA de geocerca'}")
     else:
-        print(f"     - ⚠️  Sin datos de telemetría")
+        print("     - ⚠️  Sin datos de telemetría")
     print()
 print(f"  Total: {animales.count()} animales")
 

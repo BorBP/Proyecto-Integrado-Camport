@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import useWebSocket from '../../hooks/useWebSocket';
+import { WS_URL } from '../../config/env';
 import { animalService, geocercaService } from '../../services/api';
 import MapComponent from '../map/MapContainer';
 import NotificationBell from './NotificationBell';
@@ -22,7 +23,7 @@ const UserDashboard = () => {
     navigate('/login');
   }, [logout, navigate]);
 
-  const { lastMessage, isConnected } = useWebSocket('ws://localhost:8000/ws/telemetria/', {
+  const { lastMessage, isConnected } = useWebSocket(WS_URL, {
     token,
     onAuthError: handleAuthError,
   });

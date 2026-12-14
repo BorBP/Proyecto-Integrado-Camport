@@ -1,11 +1,12 @@
 import os
-import django
 import random
+
+import django
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ganadoproject.settings')
 django.setup()
 
-from api.models import Animal, Telemetria
+from api.models import Animal, Telemetria  # noqa: E402
 
 print("📡 Actualizando telemetría de animales...")
 print()
@@ -33,5 +34,5 @@ for animal in animales:
 
 print()
 print("✅ Telemetría actualizada con nuevas coordenadas!")
-print(f"   Ubicación: La Araucanía, Chile")
+print("   Ubicación: La Araucanía, Chile")
 print(f"   Centro: Lat {centro_lat}, Lng {centro_lng}")

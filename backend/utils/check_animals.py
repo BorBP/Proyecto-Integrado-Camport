@@ -1,10 +1,12 @@
-import django
 import os
+
+import django
+from shapely.geometry import Point, Polygon
+
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ganadoproject.settings')
 django.setup()
 
-from api.models import Animal, Geocerca
-from shapely.geometry import Polygon, Point
+from api.models import Animal  # noqa: E402
 
 # Obtener todos los animales
 animals = Animal.objects.all()

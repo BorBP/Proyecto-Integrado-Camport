@@ -105,3 +105,109 @@ class AlertasThresholdCharacterizationTests(TestCase):
         self.assertEqual(len(primera), 1)
         self.assertEqual(segunda, [])
         self.assertEqual(Alerta.objects.filter(animal=animal, tipo_alerta='TEMPERATURA').count(), 1)
+
+
+class AlertServiceUnitTests(TestCase):
+    """Tests unitarios puros para servicio de alertas, cooldown determinístico y usuarios."""
+
+    def setUp(self):
+        self.admin = create_admin()
+        self.trabajador = create_trabajador()
+        self.geocerca_activa = create_geocerca(creado_por=self.admin, activa=True)
+        self.geocerca_inactiva = create_geocerca(creado_por=self.admin, activa=False)
+
+    def test_evaluar_telemetria_es_pura_y_evalua_umbrales_r10(self):
+        from api.services.alertas import evaluar_telemetria
+
+        base = {
+            'collar_id': 'PURE-01',
+            'latitud': POINT_INSIDE[0],
+            'longitud': POINT_INSIDE[1],
+            'temperatura_corporal': 38.8,
+            'frecuencia_cardiaca': 80,
+        }
+        self.assertEqual(evaluar_telemetria(base, None), [])
+        self.assertEqual(evaluar_telemetria(base, self.geocerca_activa), [])
+
+        anomala = {
+            'collar_id': 'PURE-01',
+            'latitud': POINT_OUTSIDE[0],
+            'longitud': POINT_OUTSIDE[1],
+            'temperatura_corporal': 40.5,
+            'frecuencia_cardiaca': 125,
+        }
+        candidatas = evaluar_telemetria(anomala, self.geocerca_activa)
+        subtipos = {c.subtipo for c in candidatas}
+        self.assertEqual(subtipos, {'FIEBRE', 'AGITACION', 'FUGA'})
+
+        candidatas_inactiva = evaluar_telemetria(anomala, self.geocerca_inactiva)
+        self.assertEqual({c.subtipo for c in candidatas_inactiva}, {'FIEBRE', 'AGITACION'})
+
+    def test_cooldown_tracker_deterministico_con_reloj_inyectado(self):
+        from api.services.alertas import AlertCooldownTracker
+
+        now_value = 1000.0
+        tracker = AlertCooldownTracker(cleanup_interval=60, max_cooldown=40, clock=lambda: now_value)
+
+        self.assertTrue(tracker.can_send_alert('C-1', 'temp', 40))
+        self.assertFalse(tracker.can_send_alert('C-1', 'temp', 40))
+
+        now_value = 1039.9
+        self.assertFalse(tracker.can_send_alert('C-1', 'temp', 40))
+
+        now_value = 1040.0
+        self.assertTrue(tracker.can_send_alert('C-1', 'temp', 40))
+
+        # Avanza más allá de cleanup_interval + 2*max_cooldown para probar purga
+        now_value = 1200.0
+        self.assertTrue(tracker.can_send_alert('C-2', 'bpm', 40))
+
+    def test_procesar_alertas_excluye_cuentas_servicio_e_inactivos(self):
+        from api.services.alertas import AlertCooldownTracker, procesar_alertas
+        from api.tests.factories import create_simulator_user
+
+        simulator_user = create_simulator_user()
+        inactivo = create_trabajador(is_active=False)
+        animal = create_animal(
+            collar_id='SVC-ALERT-01',
+            geocerca=self.geocerca_activa,
+            agregado_por=self.admin,
+        )
+        tracker = AlertCooldownTracker(clock=lambda: 2000.0)
+        payload = {
+            'collar_id': animal.collar_id,
+            'latitud': POINT_INSIDE[0],
+            'longitud': POINT_INSIDE[1],
+            'temperatura_corporal': 41.2,
+            'frecuencia_cardiaca': 80,
+        }
+        generadas = procesar_alertas(payload, cooldown_tracker=tracker)
+        self.assertEqual(len(generadas), 1)
+
+        notificados_ids = set(
+            AlertaUsuario.objects.filter(alerta__animal=animal).values_list('usuario_id', flat=True)
+        )
+        self.assertIn(self.admin.id, notificados_ids)
+        self.assertIn(self.trabajador.id, notificados_ids)
+        self.assertNotIn(simulator_user.id, notificados_ids)
+        self.assertNotIn(inactivo.id, notificados_ids)
+
+    def test_simulador_alcanza_umbrales_r10(self):
+        from api.management.commands.simulate_collars import VitalSignsManager
+
+        mgr = VitalSignsManager()
+        for especie in ('OVINO', 'BOVINO', 'EQUINO'):
+            collar_id = f'SIM-{especie}'
+            mgr.initialize_animal(collar_id, especie)
+            # Empujar repetidamente hacia el techo y piso para verificar límites alcanzables
+            mgr.vital_signs[collar_id]['bpm'] = 140
+            bpm_high = mgr.update_bpm(collar_id, max_variation=0, allow_anomalies=False)
+            self.assertGreater(bpm_high, 120, f'{especie} debe poder superar 120 BPM')
+
+            mgr.vital_signs[collar_id]['bpm'] = 33
+            bpm_low = mgr.update_bpm(collar_id, max_variation=0, allow_anomalies=False)
+            self.assertLess(bpm_low, 40, f'{especie} debe poder bajar de 40 BPM')
+
+            mgr.vital_signs[collar_id]['temperatura'] = 40.4
+            temp_high = mgr.update_temperature(collar_id, max_variation=0, allow_anomalies=False)
+            self.assertGreater(temp_high, 40.0, f'{especie} debe poder superar 40.0°C')

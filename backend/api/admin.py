@@ -1,5 +1,7 @@
 from django.contrib import admin
-from .models import User, Animal, Telemetria, Geocerca, Alerta, AlertaUsuario, Reporte
+
+from .models import Alerta, AlertaUsuario, Animal, Geocerca, Reporte, Telemetria, User
+
 
 @admin.register(User)
 class UserAdmin(admin.ModelAdmin):
