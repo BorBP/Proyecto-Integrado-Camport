@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import useWebSocket from '../../hooks/useWebSocket';
@@ -15,8 +15,17 @@ const UserDashboard = () => {
   const [geocercas, setGeocercas] = useState([]);
   const [selectedAnimal, setSelectedAnimal] = useState(null);
   const [activeView, setActiveView] = useState('mapa'); // 'mapa' o 'alertas'
-  
-  const { lastMessage, isConnected } = useWebSocket('ws://localhost:8000/ws/telemetria/');
+  const token = localStorage.getItem('token');
+
+  const handleAuthError = useCallback(() => {
+    logout();
+    navigate('/login');
+  }, [logout, navigate]);
+
+  const { lastMessage, isConnected } = useWebSocket('ws://localhost:8000/ws/telemetria/', {
+    token,
+    onAuthError: handleAuthError,
+  });
 
   useEffect(() => {
     loadData();
@@ -43,24 +52,31 @@ const UserDashboard = () => {
   };
 
   const updateAnimalData = (telemetriaData) => {
-    console.log('📡 Telemetría recibida en frontend:', telemetriaData);
-    
-    setAnimales(prevAnimales => {
-      const updated = prevAnimales.map(animal => {
-        if (animal.collar_id === telemetriaData.collar_id) {
-          console.log(`✅ Actualizando ${animal.collar_id}: (${telemetriaData.latitud}, ${telemetriaData.longitud})`);
-          return {
-            ...animal,
-            latitud: telemetriaData.latitud,
-            longitud: telemetriaData.longitud,
-            temperatura_corporal: telemetriaData.temperatura_corporal,
-            frecuencia_cardiaca: telemetriaData.frecuencia_cardiaca,
-          };
-        }
-        return animal;
-      });
-      return updated;
-    });
+    if (!telemetriaData || !telemetriaData.collar_id) {
+      return;
+    }
+
+    const patch = {
+      latitud: telemetriaData.latitud,
+      longitud: telemetriaData.longitud,
+      temperatura_corporal: telemetriaData.temperatura_corporal,
+      frecuencia_cardiaca: telemetriaData.frecuencia_cardiaca,
+    };
+
+    setAnimales(prevAnimales =>
+      prevAnimales.map(animal =>
+        animal.collar_id === telemetriaData.collar_id
+          ? { ...animal, ...patch }
+          : animal
+      )
+    );
+
+    // Mantiene sincronizado el panel de detalle abierto con los datos en vivo
+    setSelectedAnimal(prev =>
+      prev && prev.collar_id === telemetriaData.collar_id
+        ? { ...prev, ...patch }
+        : prev
+    );
   };
 
   return (
