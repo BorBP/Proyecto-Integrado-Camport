@@ -1,8 +1,7 @@
-import csv
-import io
 import logging
 
 from django.conf import settings
+from django.db.models import Count, OuterRef, Subquery
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -12,6 +11,7 @@ from rest_framework.permissions import IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 
 from .models import Alerta, AlertaUsuario, Animal, Geocerca, Reporte, Telemetria, User
+from .pagination import OptionalPageNumberPagination
 from .permissions import CanCreateTelemetria, IsAdminOrReadOnly
 from .serializers import (
     AlertaSerializer,
@@ -22,14 +22,32 @@ from .serializers import (
     TelemetriaSerializer,
     UserSerializer,
 )
+from .services.reportes import (
+    calcular_estadisticas_reportes,
+    construir_csv_reportes,
+    parse_date_bound,
+    resolver_alerta_con_reporte,
+)
 
 logger = logging.getLogger(__name__)
 
 
+def _apply_date_range(queryset, params, *, field_name, start_key='desde', end_key='hasta'):
+    """Aplica filtro inclusivo de fechas desde/hasta al queryset indicado."""
+    desde_dt = parse_date_bound(params.get(start_key), is_end=False, field_name=start_key)
+    hasta_dt = parse_date_bound(params.get(end_key), is_end=True, field_name=end_key)
+    if desde_dt is not None:
+        queryset = queryset.filter(**{f'{field_name}__gte': desde_dt})
+    if hasta_dt is not None:
+        queryset = queryset.filter(**{f'{field_name}__lte': hasta_dt})
+    return queryset
+
+
 class UserViewSet(viewsets.ModelViewSet):
-    queryset = User.objects.all()
+    queryset = User.objects.all().order_by('id')
     serializer_class = UserSerializer
     permission_classes = [IsAdminUser]
+    pagination_class = OptionalPageNumberPagination
 
     def get_permissions(self):
         # Solo el perfil propio queda abierto a trabajadores; el listado expone RUT y domicilio (R07)
@@ -47,10 +65,32 @@ class AnimalViewSet(viewsets.ModelViewSet):
     queryset = Animal.objects.all()
     serializer_class = AnimalSerializer
     permission_classes = [IsAuthenticated, IsAdminOrReadOnly]
+    pagination_class = OptionalPageNumberPagination
 
     def get_queryset(self):
-        # Optimizar consultas usando prefetch_related para evitar N+1 queries
-        return Animal.objects.prefetch_related('telemetria').all()
+        # Subconsultas para evitar escanear toda la tabla Telemetria y eliminar 6N+2 consultas
+        latest_telemetry = Telemetria.objects.filter(
+            animal=OuterRef('pk')
+        ).order_by('-timestamp', '-id')
+
+        queryset = (
+            Animal.objects.select_related('geocerca', 'agregado_por')
+            .annotate(
+                latest_latitud=Subquery(latest_telemetry.values('latitud')[:1]),
+                latest_longitud=Subquery(latest_telemetry.values('longitud')[:1]),
+                latest_temperatura_corporal=Subquery(latest_telemetry.values('temperatura_corporal')[:1]),
+                latest_frecuencia_cardiaca=Subquery(latest_telemetry.values('frecuencia_cardiaca')[:1]),
+            )
+            .order_by('collar_id')
+        )
+
+        tipo_animal = self.request.query_params.get('tipo_animal')
+        if tipo_animal:
+            queryset = queryset.filter(tipo_animal=tipo_animal)
+        geocerca_id = self.request.query_params.get('geocerca')
+        if geocerca_id:
+            queryset = queryset.filter(geocerca_id=geocerca_id)
+        return queryset
 
     def perform_create(self, serializer):
         serializer.save(agregado_por=self.request.user)
@@ -58,7 +98,7 @@ class AnimalViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'])
     def telemetria_reciente(self, request, pk=None):
         animal = self.get_object()
-        telemetria = animal.telemetria.first()
+        telemetria = animal.telemetria.order_by('-timestamp', '-id').first()
         if telemetria:
             serializer = TelemetriaSerializer(telemetria)
             return Response(serializer.data)
@@ -69,24 +109,29 @@ class TelemetriaViewSet(mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSet):
     queryset = Telemetria.objects.all()
     serializer_class = TelemetriaSerializer
     permission_classes = [IsAuthenticated, CanCreateTelemetria]
+    pagination_class = OptionalPageNumberPagination
 
     def get_queryset(self):
-        queryset = Telemetria.objects.all()
-        animal_id = self.request.query_params.get('animal', None)
+        queryset = Telemetria.objects.select_related('animal')
+        animal_id = self.request.query_params.get('animal')
         if animal_id:
             queryset = queryset.filter(animal_id=animal_id)
-        return queryset
+        return _apply_date_range(queryset, self.request.query_params, field_name='timestamp')
 
 
 class GeocercaViewSet(viewsets.ModelViewSet):
     queryset = Geocerca.objects.all()
     serializer_class = GeocercaSerializer
     permission_classes = [IsAuthenticated, IsAdminOrReadOnly]
+    pagination_class = OptionalPageNumberPagination
 
     def get_queryset(self):
-        # Retornar todas las geocercas, con opción de filtrar por activa
-        queryset = Geocerca.objects.all()
-        activa = self.request.query_params.get('activa', None)
+        queryset = (
+            Geocerca.objects.select_related('creado_por')
+            .annotate(_animales_count=Count('animales'))
+            .order_by('id')
+        )
+        activa = self.request.query_params.get('activa')
         if activa is not None:
             queryset = queryset.filter(activa=activa.lower() == 'true')
         return queryset
@@ -96,7 +141,7 @@ class GeocercaViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def activa(self, request):
-        geocerca = Geocerca.objects.filter(activa=True).first()
+        geocerca = self.get_queryset().filter(activa=True).first()
         if geocerca:
             serializer = self.get_serializer(geocerca)
             return Response(serializer.data)
@@ -107,53 +152,70 @@ class AlertaViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Alerta.objects.all()
     serializer_class = AlertaSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = OptionalPageNumberPagination
 
     def get_queryset(self):
-        queryset = Alerta.objects.all()
-        resuelta = self.request.query_params.get('resuelta', None)
+        queryset = Alerta.objects.select_related('animal')
+        resuelta = self.request.query_params.get('resuelta')
         if resuelta is not None:
             queryset = queryset.filter(resuelta=resuelta.lower() == 'true')
-        return queryset
+        tipo_alerta = self.request.query_params.get('tipo_alerta')
+        if tipo_alerta:
+            queryset = queryset.filter(tipo_alerta=tipo_alerta)
+        animal_id = self.request.query_params.get('animal')
+        if animal_id:
+            queryset = queryset.filter(animal_id=animal_id)
+        return _apply_date_range(queryset, self.request.query_params, field_name='timestamp')
 
     @action(detail=True, methods=['post'])
     def resolver(self, request, pk=None):
-        """Marca una alerta como resuelta y la mueve a reportes"""
-        alerta = self.get_object()
-        alerta.resuelta = True
-        alerta.fecha_resolucion = timezone.now()
-        alerta.save()
-
-        # Crear reporte si no existe
-        if not hasattr(alerta, 'reporte'):
-            Reporte.objects.create(
-                alerta=alerta,
-                generado_por=request.user,
-                observaciones=request.data.get('observaciones', '')
-            )
-
+        """Marca una alerta como resuelta de forma atómica e idempotente."""
+        alerta = resolver_alerta_con_reporte(
+            alerta=self.get_object(),
+            usuario=request.user,
+            observaciones=request.data.get('observaciones', ''),
+        )
         serializer = self.get_serializer(alerta)
         return Response(serializer.data)
 
     @action(detail=False, methods=['get'])
     def activas(self, request):
-        """Obtiene solo las alertas activas (no resueltas)"""
+        """Obtiene solo las alertas activas (no resueltas)."""
         alertas = self.get_queryset().filter(resuelta=False)
         serializer = self.get_serializer(alertas, many=True)
         return Response(serializer.data)
 
+
 class AlertaUsuarioViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = AlertaUsuarioSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = OptionalPageNumberPagination
 
     def get_queryset(self):
-        return AlertaUsuario.objects.filter(usuario=self.request.user, eliminada=False)
+        queryset = (
+            AlertaUsuario.objects.select_related('alerta', 'alerta__animal', 'usuario')
+            .filter(usuario=self.request.user, eliminada=False)
+            .order_by('-alerta__timestamp', '-id')
+        )
+        leido = self.request.query_params.get('leido')
+        if leido is not None:
+            queryset = queryset.filter(leido=leido.lower() == 'true')
+        tipo_alerta = self.request.query_params.get('tipo_alerta')
+        if tipo_alerta:
+            queryset = queryset.filter(alerta__tipo_alerta=tipo_alerta)
+        animal_id = self.request.query_params.get('animal')
+        if animal_id:
+            queryset = queryset.filter(alerta__animal_id=animal_id)
+        return _apply_date_range(queryset, self.request.query_params, field_name='alerta__timestamp')
 
     @action(detail=True, methods=['post'])
     def marcar_leido(self, request, pk=None):
         alerta_usuario = self.get_object()
-        alerta_usuario.leido = True
-        alerta_usuario.fecha_lectura = timezone.now()
-        alerta_usuario.save()
+        if not alerta_usuario.leido:
+            alerta_usuario.leido = True
+            if alerta_usuario.fecha_lectura is None:
+                alerta_usuario.fecha_lectura = timezone.now()
+            alerta_usuario.save(update_fields=['leido', 'fecha_lectura'])
         serializer = self.get_serializer(alerta_usuario)
         return Response(serializer.data)
 
@@ -165,167 +227,89 @@ class AlertaUsuarioViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=True, methods=['post'])
     def eliminar(self, request, pk=None):
-        """Elimina una alerta (marca como eliminada sin borrar el registro)"""
+        """Elimina una alerta (marca como eliminada sin borrar el registro)."""
         alerta_usuario = self.get_object()
-        alerta_usuario.eliminada = True
-        alerta_usuario.save()
+        if not alerta_usuario.eliminada:
+            alerta_usuario.eliminada = True
+            alerta_usuario.save(update_fields=['eliminada'])
         return Response({'status': 'Alerta eliminada'})
 
     @action(detail=True, methods=['post'])
     def resolver_y_reportar(self, request, pk=None):
-        """Marca la alerta como leída, resuelta y la mueve a reportes"""
+        """Marca la alerta como leída, resuelta y genera su reporte idempotente."""
         alerta_usuario = self.get_object()
-        alerta_usuario.leido = True
-        alerta_usuario.fecha_lectura = timezone.now()
-        alerta_usuario.save()
-
-        # Resolver la alerta
-        alerta = alerta_usuario.alerta
-        alerta.resuelta = True
-        alerta.fecha_resolucion = timezone.now()
-        alerta.save()
-
-        # Crear reporte si no existe
-        if not hasattr(alerta, 'reporte'):
-            Reporte.objects.create(
-                alerta=alerta,
-                generado_por=request.user,
-                observaciones=request.data.get('observaciones', '')
-            )
-
+        resolver_alerta_con_reporte(
+            alerta=alerta_usuario.alerta,
+            usuario=request.user,
+            observaciones=request.data.get('observaciones', ''),
+            alerta_usuario=alerta_usuario,
+        )
         return Response({'status': 'Alerta resuelta y enviada a reportes'})
+
 
 class ReporteViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = ReporteSerializer
     permission_classes = [IsAuthenticated]
     queryset = Reporte.objects.all()
+    pagination_class = OptionalPageNumberPagination
 
-    @action(detail=False, methods=['get'])
-    def exportar_csv(self, request):
-        """Exporta todos los reportes en formato CSV"""
-        reportes = Reporte.objects.all().select_related('alerta', 'alerta__animal', 'generado_por')
+    def get_queryset(self):
+        queryset = Reporte.objects.select_related('alerta', 'alerta__animal', 'generado_por')
+        tipo_alerta = self.request.query_params.get('tipo_alerta')
+        if tipo_alerta:
+            queryset = queryset.filter(alerta__tipo_alerta=tipo_alerta)
+        animal_id = self.request.query_params.get('animal')
+        if animal_id:
+            queryset = queryset.filter(alerta__animal_id=animal_id)
+        return _apply_date_range(queryset, self.request.query_params, field_name='fecha_generacion')
 
-        # Crear archivo CSV en memoria con encoding UTF-8
-        output = io.StringIO()
-        # Agregar BOM para que Excel reconozca UTF-8
-        output.write('\ufeff')
-        # Usar punto y coma como delimitador para Excel
-        writer = csv.writer(output, delimiter=';', quoting=csv.QUOTE_MINIMAL)
-
-        # Encabezados
-        writer.writerow([
-            'ID Reporte',
-            'Collar ID',
-            'Display ID',
-            'Tipo Animal',
-            'Tipo Alerta',
-            'Mensaje',
-            'Valor Registrado',
-            'Fecha Alerta',
-            'Fecha Resolución',
-            'Fecha Generación',
-            'Generado Por',
-            'Observaciones',
-            'Exportado'
-        ])
-
-        # Datos
-        for reporte in reportes:
-            writer.writerow([
-                reporte.id,
-                reporte.alerta.animal.collar_id,
-                reporte.alerta.animal.display_id or '',
-                reporte.alerta.animal.tipo_animal,
-                reporte.alerta.tipo_alerta,
-                reporte.alerta.mensaje,
-                reporte.alerta.valor_registrado if reporte.alerta.valor_registrado else '',
-                reporte.alerta.timestamp.strftime('%Y-%m-%d %H:%M:%S'),
-                reporte.alerta.fecha_resolucion.strftime('%Y-%m-%d %H:%M:%S') if reporte.alerta.fecha_resolucion else '',
-                reporte.fecha_generacion.strftime('%Y-%m-%d %H:%M:%S'),
-                reporte.generado_por.username if reporte.generado_por else '',
-                reporte.observaciones or '',
-                'Sí' if reporte.exportado else 'No'
-            ])
-
-        # Marcar reportes como exportados
-        reportes.update(exportado=True, fecha_exportacion=timezone.now())
-
-        # Crear respuesta HTTP con charset UTF-8
-        output.seek(0)
-        response = HttpResponse(output.getvalue(), content_type='text/csv; charset=utf-8')
-        response['Content-Disposition'] = f'attachment; filename="reportes_camport_{timezone.now().strftime("%Y%m%d_%H%M%S")}.csv"'
+    def _csv_response(self, csv_content, filename_prefix):
+        response = HttpResponse(csv_content, content_type='text/csv; charset=utf-8')
+        timestamp_str = timezone.now().strftime('%Y%m%d_%H%M%S')
+        response['Content-Disposition'] = f'attachment; filename="{filename_prefix}_{timestamp_str}.csv"'
         return response
+
+    @action(detail=False, methods=['get', 'post'])
+    def exportar_csv(self, request):
+        """Exporta reportes en CSV; solo POST marca registros como exportados."""
+        mark_exported = request.method == 'POST'
+        csv_content = construir_csv_reportes(self.get_queryset(), mark_exported=mark_exported)
+        return self._csv_response(csv_content, 'reportes_camport')
 
     @action(detail=False, methods=['post'])
     def exportar_csv_filtrado(self, request):
-        """Exporta reportes filtrados en formato CSV"""
-        # Filtros opcionales
-        fecha_desde = request.data.get('fecha_desde')
-        fecha_hasta = request.data.get('fecha_hasta')
+        """Exporta reportes filtrados en CSV validando fechas inclusivas y protegiendo fórmulas."""
+        fecha_desde = request.data.get('fecha_desde') or request.data.get('fecha_inicio')
+        fecha_hasta = request.data.get('fecha_hasta') or request.data.get('fecha_fin')
         tipo_alerta = request.data.get('tipo_alerta')
-        animal_id = request.data.get('animal_id')
+        animal_id = request.data.get('animal_id') or request.data.get('animal')
 
-        reportes = Reporte.objects.all().select_related('alerta', 'alerta__animal', 'generado_por')
+        reportes = self.get_queryset()
+        desde_dt = parse_date_bound(fecha_desde, is_end=False, field_name='fecha_desde')
+        hasta_dt = parse_date_bound(fecha_hasta, is_end=True, field_name='fecha_hasta')
 
-        if fecha_desde:
-            reportes = reportes.filter(fecha_generacion__gte=fecha_desde)
-        if fecha_hasta:
-            reportes = reportes.filter(fecha_generacion__lte=fecha_hasta)
+        if desde_dt is not None:
+            reportes = reportes.filter(fecha_generacion__gte=desde_dt)
+        if hasta_dt is not None:
+            reportes = reportes.filter(fecha_generacion__lte=hasta_dt)
         if tipo_alerta:
             reportes = reportes.filter(alerta__tipo_alerta=tipo_alerta)
         if animal_id:
             reportes = reportes.filter(alerta__animal__collar_id=animal_id)
 
-        # Crear archivo CSV en memoria con encoding UTF-8
-        output = io.StringIO()
-        # Agregar BOM para que Excel reconozca UTF-8
-        output.write('\ufeff')
-        # Usar punto y coma como delimitador para Excel
-        writer = csv.writer(output, delimiter=';', quoting=csv.QUOTE_MINIMAL)
+        csv_content = construir_csv_reportes(reportes, mark_exported=True)
+        return self._csv_response(csv_content, 'reportes_camport_filtrado')
 
-        # Encabezados
-        writer.writerow([
-            'ID Reporte',
-            'Collar ID',
-            'Display ID',
-            'Tipo Animal',
-            'Tipo Alerta',
-            'Mensaje',
-            'Valor Registrado',
-            'Fecha Alerta',
-            'Fecha Resolución',
-            'Fecha Generación',
-            'Generado Por',
-            'Observaciones',
-            'Exportado'
-        ])
-
-        # Datos
-        for reporte in reportes:
-            writer.writerow([
-                reporte.id,
-                reporte.alerta.animal.collar_id,
-                reporte.alerta.animal.display_id or '',
-                reporte.alerta.animal.tipo_animal,
-                reporte.alerta.tipo_alerta,
-                reporte.alerta.mensaje,
-                reporte.alerta.valor_registrado if reporte.alerta.valor_registrado else '',
-                reporte.alerta.timestamp.strftime('%Y-%m-%d %H:%M:%S'),
-                reporte.alerta.fecha_resolucion.strftime('%Y-%m-%d %H:%M:%S') if reporte.alerta.fecha_resolucion else '',
-                reporte.fecha_generacion.strftime('%Y-%m-%d %H:%M:%S'),
-                reporte.generado_por.username if reporte.generado_por else '',
-                reporte.observaciones or '',
-                'Sí' if reporte.exportado else 'No'
-            ])
-
-        # Marcar reportes como exportados
-        reportes.update(exportado=True, fecha_exportacion=timezone.now())
-
-        # Crear respuesta HTTP con charset UTF-8
-        output.seek(0)
-        response = HttpResponse(output.getvalue(), content_type='text/csv; charset=utf-8')
-        response['Content-Disposition'] = f'attachment; filename="reportes_camport_filtrado_{timezone.now().strftime("%Y%m%d_%H%M%S")}.csv"'
-        return response
+    @action(detail=False, methods=['get'])
+    def estadisticas(self, request):
+        """KPIs analíticos en un paso SQL: alertas, MTTR y telemetría por especie."""
+        fecha_inicio = request.query_params.get('fecha_inicio') or request.query_params.get('desde')
+        fecha_fin = request.query_params.get('fecha_fin') or request.query_params.get('hasta')
+        data = calcular_estadisticas_reportes(
+            fecha_inicio=fecha_inicio,
+            fecha_fin=fecha_fin,
+        )
+        return Response(data)
 
 @api_view(['POST'])
 @permission_classes([IsAdminUser])

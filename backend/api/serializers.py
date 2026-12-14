@@ -83,24 +83,38 @@ class AnimalSerializer(serializers.ModelSerializer):
         read_only_fields = ['agregado_por', 'display_id', 'latitud', 'longitud',
                            'temperatura_corporal', 'frecuencia_cardiaca']
 
+    def validate_peso_kg(self, value):
+        if value <= 0:
+            raise serializers.ValidationError('El peso debe ser mayor a 0 kg.')
+        return value
+
+    def _get_latest_field(self, obj, annotated_attr, model_attr):
+        if hasattr(obj, annotated_attr):
+            return getattr(obj, annotated_attr)
+        # Fallback cuando se serializa una instancia fuera del queryset anotado (ej. POST)
+        if not hasattr(obj, '_cached_ultima_telemetria'):
+            obj._cached_ultima_telemetria = obj.telemetria.order_by('-timestamp', '-id').first()
+        ultima = obj._cached_ultima_telemetria
+        return getattr(ultima, model_attr) if ultima else None
+
     def get_latitud(self, obj):
-        ultima_telemetria = obj.telemetria.first()
-        return ultima_telemetria.latitud if ultima_telemetria else None
+        return self._get_latest_field(obj, 'latest_latitud', 'latitud')
 
     def get_longitud(self, obj):
-        ultima_telemetria = obj.telemetria.first()
-        return ultima_telemetria.longitud if ultima_telemetria else None
+        return self._get_latest_field(obj, 'latest_longitud', 'longitud')
 
     def get_temperatura_corporal(self, obj):
-        ultima_telemetria = obj.telemetria.first()
-        return ultima_telemetria.temperatura_corporal if ultima_telemetria else None
+        return self._get_latest_field(obj, 'latest_temperatura_corporal', 'temperatura_corporal')
 
     def get_frecuencia_cardiaca(self, obj):
-        ultima_telemetria = obj.telemetria.first()
-        return ultima_telemetria.frecuencia_cardiaca if ultima_telemetria else None
+        return self._get_latest_field(obj, 'latest_frecuencia_cardiaca', 'frecuencia_cardiaca')
 
 class TelemetriaSerializer(serializers.ModelSerializer):
     animal_tipo = serializers.CharField(source='animal.tipo_animal', read_only=True)
+    latitud = serializers.FloatField(min_value=-90.0, max_value=90.0)
+    longitud = serializers.FloatField(min_value=-180.0, max_value=180.0)
+    temperatura_corporal = serializers.FloatField(min_value=25.0, max_value=48.0)
+    frecuencia_cardiaca = serializers.IntegerField(min_value=10, max_value=260)
 
     class Meta:
         model = Telemetria
@@ -119,6 +133,8 @@ class GeocercaSerializer(serializers.ModelSerializer):
         read_only_fields = ['creado_por', 'fecha_creacion']
 
     def get_animales_count(self, obj):
+        if hasattr(obj, '_animales_count'):
+            return obj._animales_count
         return obj.animales.count()
 
 class AlertaSerializer(serializers.ModelSerializer):
