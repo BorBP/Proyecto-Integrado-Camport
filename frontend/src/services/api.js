@@ -125,12 +125,16 @@ export const reporteService = {
     const response = await api.get('/reportes/');
     return response.data;
   },
-  
+
+  getEstadisticas: async (params = {}) => {
+    const response = await api.get('/reportes/estadisticas/', { params });
+    return response.data;
+  },
+
   exportarCSV: async () => {
-    const response = await api.get('/reportes/exportar_csv/', {
+    const response = await api.post('/reportes/exportar_csv/', {}, {
       responseType: 'blob',
     });
-    // Crear descarga automática
     const url = window.URL.createObjectURL(new Blob([response.data]));
     const link = document.createElement('a');
     link.href = url;
@@ -138,14 +142,14 @@ export const reporteService = {
     document.body.appendChild(link);
     link.click();
     link.remove();
+    window.URL.revokeObjectURL(url);
     return response.data;
   },
-  
+
   exportarCSVFiltrado: async (filtros) => {
     const response = await api.post('/reportes/exportar_csv_filtrado/', filtros, {
       responseType: 'blob',
     });
-    // Crear descarga automática
     const url = window.URL.createObjectURL(new Blob([response.data]));
     const link = document.createElement('a');
     link.href = url;
@@ -153,6 +157,7 @@ export const reporteService = {
     document.body.appendChild(link);
     link.click();
     link.remove();
+    window.URL.revokeObjectURL(url);
     return response.data;
   },
 };
