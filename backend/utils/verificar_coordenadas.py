@@ -1,10 +1,11 @@
 import os
+
 import django
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ganadoproject.settings')
 django.setup()
 
-from api.models import Geocerca, Telemetria
+from api.models import Geocerca, Telemetria  # noqa: E402
 
 print("🗺️ Verificando Geocerca actualizada...")
 print()
@@ -27,6 +28,6 @@ if geocerca:
         print(f"   {t.animal.collar_id}: Lat {t.latitud:.5f}, Lng {t.longitud:.5f}")
     print()
     print("✅ Las coordenadas han sido actualizadas correctamente!")
-    print(f"   Nueva ubicación: La Araucanía, Chile")
+    print("   Nueva ubicación: La Araucanía, Chile")
 else:
     print("❌ No se encontró geocerca activa")

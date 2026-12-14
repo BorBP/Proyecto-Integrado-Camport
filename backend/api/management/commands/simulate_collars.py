@@ -1,445 +1,801 @@
 """
 Management Command: simulate_collars
-Versión 6.0 - CAMPORT - GRAVEDAD DE CENTROIDE
-
-Características V6.0:
-- Algoritmo de "Gravedad de Centroide" (Centroid Gravity)
-- Movimiento proactivo hacia el centro de la geocerca
-- Adaptación automática a cambios de límites de geocerca
-- Migración natural del rebaño a nuevos centros
-
-Características Heredadas (V5.0):
-- Sistema de "Fuga y Retorno" Aleatorio
-- Formato de temperatura con 1 decimal
-- Ejecución inmediata del primer ciclo
-- Simulación de REBAÑO COMPLETO
-- Intervalo LENTO y REALISTA
-- Adherencia DINÁMICA a geocercas
-- Integración WebSocket
-
-Autor: CAMPORT Team
-Fecha: Noviembre 2025
+Simulador unificado CAMPORT con signos vitales realistas e intervalos independientes.
 """
 
 import asyncio
-import websockets
+import hashlib
 import json
+import os
 import random
 import time
-from django.core.management.base import BaseCommand
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import websockets
 from asgiref.sync import sync_to_async
+from django.core.management.base import BaseCommand
 from shapely.geometry import Point, Polygon
-from api.models import Animal, Telemetria, Geocerca
+
+from api.models import Animal, Telemetria
 
 
-class Command(BaseCommand):
-    help = 'Simulador CAMPORT V6.0 - Gravedad de Centroide y Migración Natural'
-
-    def add_arguments(self, parser):
-        parser.add_argument(
-            '--interval',
-            type=int,
-            default=20,
-            help='Intervalo de actualización en segundos (default: 20)'
-        )
-        parser.add_argument(
-            '--movement-range',
-            type=float,
-            default=0.0002,
-            help='Rango de movimiento aleatorio (default: 0.0002 grados)'
-        )
-        parser.add_argument(
-            '--escape-interval',
-            type=int,
-            default=60,
-            help='Segundos entre fugas aleatorias (default: 60)'
-        )
-        parser.add_argument(
-            '--return-interval',
-            type=int,
-            default=30,
-            help='Segundos antes de que animal fugado regrese (default: 30)'
-        )
-        parser.add_argument(
-            '--gravity-factor',
-            type=float,
-            default=0.2,
-            help='Factor de atracción al centroide 0.0-1.0 (default: 0.2)'
-        )
-
-    def handle(self, *args, **options):
-        interval = options['interval']
-        movement_range = options['movement_range']
-        escape_interval = options['escape_interval']
-        return_interval = options['return_interval']
-        gravity_factor = options['gravity_factor']
-
-        self.stdout.write(self.style.SUCCESS('=' * 85))
-        self.stdout.write(self.style.SUCCESS('🐄 CAMPORT V6.0 - GRAVEDAD DE CENTROIDE Y MIGRACIÓN NATURAL 🐄'))
-        self.stdout.write(self.style.SUCCESS('=' * 85))
-        self.stdout.write(f'⏱️  Intervalo: {interval} segundos')
-        self.stdout.write(f'📏 Rango movimiento: {movement_range} grados')
-        self.stdout.write(f'🔄 Consulta dinámica de geocercas en cada ciclo')
-        self.stdout.write(self.style.WARNING(f'🚨 Fugas aleatorias: cada {escape_interval} segundos'))
-        self.stdout.write(self.style.WARNING(f'🏠 Retorno automático: después de {return_interval} segundos'))
-        self.stdout.write(self.style.SUCCESS(f'🧲 Gravedad de centroide: {gravity_factor * 100:.0f}% atracción'))
-        self.stdout.write(f'🎯 Temperatura: formato con 1 decimal (realista)')
-        self.stdout.write(self.style.SUCCESS('=' * 85 + '\n'))
-
-        try:
-            asyncio.run(self.run_simulation(
-                interval, movement_range, escape_interval, return_interval, gravity_factor
-            ))
-        except KeyboardInterrupt:
-            self.stdout.write(self.style.WARNING('\n⏹️  Simulación detenida por el usuario'))
-            self.stdout.write(self.style.SUCCESS('Gracias por usar CAMPORT V6.0\n'))
-
-    async def run_simulation(self, interval, movement_range, escape_interval, 
-                            return_interval, gravity_factor):
-        """Ejecuta simulación continua con gravedad de centroide"""
-        uri = 'ws://localhost:8000/ws/telemetria/'
+class VitalSignsManager:
+    """Gestor de signos vitales con variación coherente"""
+    
+    def __init__(self):
+        self.vital_signs = {}  # {collar_id: {'temp': X, 'bpm': Y, 'last_update': timestamp}}
+        self.alert_cooldown = {}  # {collar_id: {'temp': timestamp, 'bpm': timestamp, 'perimeter': timestamp}}
+    
+    def initialize_animal(self, collar_id, tipo_animal):
+        """Inicializa signos vitales base para un animal"""
+        temp_base, bpm_base = self.get_base_vital_signs(tipo_animal)
         
-        # Variables de Estado para Fugas (V5)
-        last_escape_time = time.time()
-        escaped_animal_id = None
-        escape_return_time = None
-        escaped_animal_name = None
+        self.vital_signs[collar_id] = {
+            'temperatura': temp_base,
+            'bpm': bpm_base,
+            'last_temp_update': time.time(),
+            'last_bpm_update': time.time(),
+            'tipo_animal': tipo_animal
+        }
         
-        cycle_count = 0
-        
-        try:
-            async with websockets.connect(uri) as websocket:
-                self.stdout.write(self.style.SUCCESS('✓ Conectado a WebSocket\n'))
-                
-                while True:
-                    cycle_count += 1
-                    current_time = time.time()
-                    
-                    # --- GESTIÓN DE EVENTOS DE FUGA (V5) ---
-                    
-                    # Comprobar Retorno
-                    if escaped_animal_id is not None and current_time >= escape_return_time:
-                        self.stdout.write(
-                            self.style.SUCCESS(f'\n🏠 Animal {escaped_animal_name} ha REGRESADO a su geocerca')
-                        )
-                        escaped_animal_id = None
-                        escape_return_time = None
-                        escaped_animal_name = None
-                    
-                    # Obtener animales
-                    animales = await sync_to_async(list)(
-                        Animal.objects.filter(geocerca__isnull=False)
-                                      .select_related('geocerca')
-                                      .order_by('display_id')
-                    )
-                    
-                    # Comprobar Fuga
-                    if escaped_animal_id is None and current_time - last_escape_time >= escape_interval:
-                        if len(animales) > 0:
-                            random_animal = random.choice(animales)
-                            escaped_animal_id = random_animal.collar_id
-                            escaped_animal_name = await sync_to_async(
-                                lambda: random_animal.display_id or random_animal.collar_id
-                            )()
-                            escape_return_time = current_time + return_interval
-                            last_escape_time = current_time
-                            
-                            self.stdout.write(
-                                self.style.ERROR(f'\n🚨 FUGA INICIADA: {escaped_animal_name} escapando de su geocerca!')
-                            )
-                            self.stdout.write(
-                                self.style.WARNING(f'   Retornará automáticamente en {return_interval} segundos...\n')
-                            )
-                    
-                    # --- CICLO DE SIMULACIÓN ---
-                    self.stdout.write(self.style.SUCCESS(f'\n{"="*85}'))
-                    self.stdout.write(self.style.SUCCESS(f'📡 CICLO #{cycle_count} - Consultando estado EN VIVO del rebaño...'))
-                    
-                    if escaped_animal_id:
-                        self.stdout.write(
-                            self.style.ERROR(f'⚠️  Estado de Fuga: {escaped_animal_name} está FUERA de perímetro')
-                        )
-                    
-                    self.stdout.write(self.style.SUCCESS(f'{"="*85}'))
-                    
-                    await self.simulate_herd_cycle(
-                        websocket, movement_range, cycle_count, 
-                        escaped_animal_id, animales, gravity_factor
-                    )
-                    
-                    # Sleep al FINAL del bucle
-                    self.stdout.write(
-                        self.style.WARNING(f'\n⏳ Ciclo #{cycle_count} completado. Esperando {interval} segundos...')
-                    )
-                    self.stdout.write(
-                        self.style.WARNING(f'   (Movimiento lento y realista del ganado con gravedad de centroide)\n')
-                    )
-                    await asyncio.sleep(interval)
-                    
-        except Exception as e:
-            self.stdout.write(self.style.ERROR(f'❌ Error WebSocket: {e}'))
-            self.stdout.write(self.style.WARNING('💡 Asegúrate de que el backend esté corriendo'))
-
-    async def simulate_herd_cycle(self, websocket, movement_range, cycle_count, 
-                                   escaped_animal_id, animales, gravity_factor):
-        """Simula TODO el rebaño con gravedad de centroide"""
-        
-        total_animales = len(animales)
-        
-        if total_animales == 0:
-            self.stdout.write(self.style.WARNING('⚠️  No hay animales con geocerca asignada'))
-            return
-        
-        self.stdout.write(f'🐄 Rebaño detectado: {total_animales} animales con geocerca asignada')
-        self.stdout.write(f'🧲 Aplicando gravedad de centroide ({gravity_factor * 100:.0f}% atracción)\n')
-        
-        procesados = 0
-        inicializados = 0
-        fugados = 0
-        errores = 0
-        
-        for idx, animal in enumerate(animales, 1):
-            try:
-                if not animal.geocerca or not animal.geocerca.coordenadas:
-                    continue
-                
-                geocerca_nombre = await sync_to_async(lambda: animal.geocerca.nombre)()
-                
-                # Obtener polígono
-                coords = await sync_to_async(lambda: animal.geocerca.coordenadas)()
-                polygon = Polygon([(c['lng'], c['lat']) for c in coords])
-                centroid = polygon.centroid
-                
-                # Verificar inicialización
-                tiene_telemetria = await sync_to_async(animal.telemetria.exists)()
-                
-                is_escaped = animal.collar_id == escaped_animal_id
-                
-                if not tiene_telemetria:
-                    # Inicializar en centroide
-                    lat_inicial = centroid.y
-                    lng_inicial = centroid.x
-                    temp_inicial, fc_inicial = self.get_base_vital_signs(animal.tipo_animal)
-                    
-                    inicializados += 1
-                    self.stdout.write(
-                        f'  🎯 [{idx}/{total_animales}] {animal.display_id}: '
-                        f'INICIALIZADO en centroide de "{geocerca_nombre}"'
-                    )
-                else:
-                    # Obtener última posición
-                    last_t = await sync_to_async(animal.telemetria.first)()
-                    lat_actual = await sync_to_async(lambda: last_t.latitud)()
-                    lng_actual = await sync_to_async(lambda: last_t.longitud)()
-                    temp_actual = await sync_to_async(lambda: last_t.temperatura_corporal)()
-                    fc_actual = await sync_to_async(lambda: last_t.frecuencia_cardiaca)()
-                    
-                    # REQUERIMIENTO V6: Lógica de Movimiento con Gravedad
-                    if is_escaped:
-                        # FORZAR FUGA (V5) - Sin gravedad
-                        new_lat, new_lng = self.force_escape_coordinates(
-                            polygon, centroid, lat_actual, lng_actual
-                        )
-                        fugados += 1
-                        status_icon = '🔴'
-                    else:
-                        # MOVIMIENTO CON GRAVEDAD DE CENTROIDE (V6)
-                        new_lat, new_lng = self.calculate_centroid_gravity_move(
-                            lat_actual, lng_actual, polygon, centroid, 
-                            movement_range, gravity_factor
-                        )
-                        status_icon = '🟢'
-                    
-                    # Temperatura con 1 decimal (V5)
-                    temp_inicial = round(self.vary_vital_sign(temp_actual, 0.2, 37.0, 40.5), 1)
-                    fc_inicial = int(self.vary_vital_sign(fc_actual, 5, 40, 125))
-                    
-                    lat_inicial = new_lat
-                    lng_inicial = new_lng
-                    
-                    # Calcular distancia al centroide para logs
-                    dist_to_center = self.calculate_distance(
-                        lat_actual, lng_actual, centroid.y, centroid.x
-                    )
-                    
-                    # Log de estado
-                    if is_escaped:
-                        self.stdout.write(
-                            f'  {status_icon} [{idx}/{total_animales}] {animal.display_id}: '
-                            f'({lat_inicial:.6f}, {lng_inicial:.6f}) '
-                            f'🚨 FUGADO de "{geocerca_nombre}" | T:{temp_inicial}°C FC:{fc_inicial}lpm'
-                        )
-                    else:
-                        self.stdout.write(
-                            f'  {status_icon} [{idx}/{total_animales}] {animal.display_id}: '
-                            f'({lat_inicial:.6f}, {lng_inicial:.6f}) '
-                            f'en "{geocerca_nombre}" | Dist:{dist_to_center:.4f}° | T:{temp_inicial}°C FC:{fc_inicial}lpm'
-                        )
-                
-                # Enviar por WebSocket
-                data = {
-                    'collar_id': animal.collar_id,
-                    'latitud': lat_inicial,
-                    'longitud': lng_inicial,
-                    'temperatura_corporal': temp_inicial,
-                    'frecuencia_cardiaca': fc_inicial
-                }
-                
-                await websocket.send(json.dumps(data))
-                
-                # Recibir respuesta con alertas
-                try:
-                    response = await asyncio.wait_for(websocket.recv(), timeout=0.3)
-                    resp_data = json.loads(response)
-                    
-                    if 'alertas' in resp_data and resp_data['alertas']:
-                        for alerta in resp_data['alertas']:
-                            self.stdout.write(
-                                self.style.WARNING(f'      🚨 ALERTA: {alerta["mensaje"]}')
-                            )
-                except asyncio.TimeoutError:
-                    pass
-                
-                procesados += 1
-                await asyncio.sleep(0.1)
-                
-            except Exception as e:
-                errores += 1
-                collar_id = await sync_to_async(lambda: animal.collar_id)()
-                self.stdout.write(
-                    self.style.ERROR(f'  ✗ [{idx}/{total_animales}] Error en {collar_id}: {e}')
-                )
-        
-        # Resumen del ciclo
-        self.stdout.write(f'\n📊 Resumen del Ciclo #{cycle_count}:')
-        self.stdout.write(f'   ✓ Procesados: {procesados}/{total_animales}')
-        if inicializados > 0:
-            self.stdout.write(f'   🎯 Inicializados: {inicializados}')
-        if fugados > 0:
-            self.stdout.write(self.style.ERROR(f'   🔴 Fugados: {fugados}'))
-        if errores > 0:
-            self.stdout.write(self.style.ERROR(f'   ✗ Errores: {errores}'))
-
-    def calculate_centroid_gravity_move(self, lat, lng, polygon, centroid, 
-                                        movement_range, gravity_factor):
-        """
-        REQUERIMIENTO V6: Algoritmo de Gravedad de Centroide
-        
-        Combina dos fuerzas:
-        1. Fuerza de Paseo (Aleatoria) - 80% por defecto
-        2. Fuerza de Atracción (Centroide) - 20% por defecto
-        
-        Esto crea un movimiento natural que tiende hacia el centro.
-        """
-        # --- PASO 1: Calcular Vector de Atracción (Pull Vector) ---
-        vector_hacia_centroide_x = centroid.x - lng
-        vector_hacia_centroide_y = centroid.y - lat
-        
-        # --- PASO 2: Calcular Vector de Paseo (Random Vector) ---
-        random_delta_x = random.uniform(-movement_range, movement_range)
-        random_delta_y = random.uniform(-movement_range, movement_range)
-        
-        # --- PASO 3: Combinar Vectores ---
-        # gravity_factor define cuánta atracción hay (default 0.2 = 20%)
-        # 1 - gravity_factor = componente aleatorio (default 0.8 = 80%)
-        random_factor = 1.0 - gravity_factor
-        
-        movimiento_x = (random_delta_x * random_factor) + (vector_hacia_centroide_x * gravity_factor)
-        movimiento_y = (random_delta_y * random_factor) + (vector_hacia_centroide_y * gravity_factor)
-        
-        # --- PASO 4: Calcular Posición Propuesta ---
-        lng_propuesto = lng + movimiento_x
-        lat_propuesta = lat + movimiento_y
-        
-        # --- PASO 5: Verificar Límites (Muros de Rebote) ---
-        punto_propuesto = Point(lng_propuesto, lat_propuesta)
-        
-        if polygon.contains(punto_propuesto):
-            # Movimiento aceptado - está dentro
-            return lat_propuesta, lng_propuesto
-        else:
-            # MURO DE REBOTE - Aplicar corrección adicional hacia centroide
-            # Esto es una medida de seguridad si la gravedad no fue suficiente
-            
-            # Calcular corrección más fuerte hacia el centro
-            correction_factor = 0.5  # 50% de movimiento hacia centroide
-            
-            corrected_lat = lat + (vector_hacia_centroide_y * correction_factor)
-            corrected_lng = lng + (vector_hacia_centroide_x * correction_factor)
-            
-            punto_corregido = Point(corrected_lng, corrected_lat)
-            
-            if polygon.contains(punto_corregido):
-                return corrected_lat, corrected_lng
-            else:
-                # Si aún está fuera, quedarse en posición actual
-                # (raro con gravedad, pero posible con geocercas muy pequeñas)
-                return lat, lng
-
-    def calculate_distance(self, lat1, lng1, lat2, lng2):
-        """Calcula distancia euclidiana simple entre dos puntos"""
-        return ((lat2 - lat1) ** 2 + (lng2 - lng1) ** 2) ** 0.5
-
-    def force_escape_coordinates(self, polygon, centroid, lat_actual, lng_actual):
-        """
-        FUERZA al animal a salir de la geocerca (V5).
-        NO aplica gravedad - solo para fugas.
-        """
-        # Calcular vector desde centroide hacia posición actual
-        vector_lat = lat_actual - centroid.y
-        vector_lng = lng_actual - centroid.x
-        
-        # Si está en centroide, usar dirección aleatoria
-        if abs(vector_lat) < 0.00001 and abs(vector_lng) < 0.00001:
-            vector_lat = 0.001 * random.choice([1, -1])
-            vector_lng = 0.001 * random.choice([1, -1])
-        
-        # Amplificar vector para forzar salida (x20-30)
-        escape_factor = random.uniform(20, 30)
-        
-        escaped_lat = centroid.y + (vector_lat * escape_factor)
-        escaped_lng = centroid.x + (vector_lng * escape_factor)
-        
-        # Verificar que esté REALMENTE fuera
-        escape_point = Point(escaped_lng, escaped_lat)
-        if polygon.contains(escape_point):
-            # Si aún dentro, amplificar más
-            escaped_lat = centroid.y + (vector_lat * escape_factor * 2)
-            escaped_lng = centroid.x + (vector_lng * escape_factor * 2)
-        
-        return escaped_lat, escaped_lng
-
+        self.alert_cooldown[collar_id] = {
+            'temp': 0,
+            'bpm': 0,
+            'perimeter': 0
+        }
+    
     def get_base_vital_signs(self, tipo_animal):
-        """Retorna signos vitales base según tipo de animal (V5)"""
+        """Retorna signos vitales base según tipo de animal"""
         vital_ranges = {
             'OVINO': {
                 'temperatura': (38.5, 39.5),
-                'frecuencia': (70, 90)
+                'bpm': (70, 90)
             },
             'BOVINO': {
                 'temperatura': (38.0, 39.0),
-                'frecuencia': (60, 80)
+                'bpm': (60, 80)
             },
             'EQUINO': {
                 'temperatura': (37.5, 38.5),
-                'frecuencia': (28, 40)
+                'bpm': (28, 40)
             }
         }
         
         ranges = vital_ranges.get(tipo_animal, vital_ranges['OVINO'])
-        
         temp = round(random.uniform(*ranges['temperatura']), 1)
-        fc = random.randint(*ranges['frecuencia'])
+        bpm = random.randint(*ranges['bpm'])
         
-        return temp, fc
+        return temp, bpm
+    
+    def update_temperature(self, collar_id, max_variation=0.3, allow_anomalies=True):
+        """Actualiza temperatura con variación gradual y posibilidad de anomalías"""
+        if collar_id not in self.vital_signs:
+            return None
+        
+        current = self.vital_signs[collar_id]['temperatura']
+        tipo_animal = self.vital_signs[collar_id]['tipo_animal']
+        
+        # Límites físicos del simulador que permiten alcanzar los umbrales de alerta R10
+        limits = {
+            'OVINO': (37.0, 41.0),
+            'BOVINO': (37.0, 40.5),
+            'EQUINO': (36.5, 40.5),
+        }
+        min_temp, max_temp = limits.get(tipo_animal, (37.0, 41.0))
+        
+        # Variación gradual con tendencia a volver al rango normal
+        delta = random.uniform(-max_variation, max_variation)
+        
+        # Tendencia a volver al centro del rango normal
+        normal_ranges = {
+            'OVINO': 39.0,
+            'BOVINO': 38.5,
+            'EQUINO': 38.0
+        }
+        target = normal_ranges.get(tipo_animal, 38.5)
+        
+        # NUEVO: Posibilidad aleatoria de generar anomalía (para variar alertas entre animales)
+        # Hash del collar_id para distribuir anomalías de forma más equitativa
+        hash_val = int(hashlib.md5(collar_id.encode()).hexdigest(), 16) % 100
+        
+        if allow_anomalies and random.random() < 0.08:  # 8% de probabilidad
+            # Usar hash para variar el tipo de anomalía por animal
+            if hash_val % 2 == 0:  # 50% de animales tienden a fiebre
+                # Empujar hacia fiebre (>40°C)
+                delta += random.uniform(0.4, 0.7)
+            else:
+                # Empujar hacia hipotermia (<37.5°C)
+                delta -= random.uniform(0.4, 0.7)
+        # Si está lejos del target, empujar suavemente hacia él
+        elif abs(current - target) > 1.5:
+            direction = 1 if current < target else -1
+            delta += direction * 0.15
+        
+        new_temp = current + delta
+        new_temp = max(min_temp, min(max_temp, new_temp))
+        new_temp = round(new_temp, 1)
+        
+        self.vital_signs[collar_id]['temperatura'] = new_temp
+        self.vital_signs[collar_id]['last_temp_update'] = time.time()
+        
+        return new_temp
+    
+    def update_bpm(self, collar_id, max_variation=5, allow_anomalies=True):
+        """Actualiza BPM con variación gradual y posibilidad de anomalías"""
+        if collar_id not in self.vital_signs:
+            return None
+        
+        current = self.vital_signs[collar_id]['bpm']
+        tipo_animal = self.vital_signs[collar_id]['tipo_animal']
+        
+        # Límites del simulador alineados con R10 (>120 o <40) para que las alertas sean alcanzables
+        limits = {
+            'OVINO': (32, 145),
+            'BOVINO': (32, 140),
+            'EQUINO': (25, 135),
+        }
+        min_bpm, max_bpm = limits.get(tipo_animal, (32, 145))
+        
+        # Variación gradual
+        delta = random.randint(-max_variation, max_variation)
+        
+        # Tendencia a volver al rango normal
+        normal_ranges = {
+            'OVINO': 80,
+            'BOVINO': 70,
+            'EQUINO': 35
+        }
+        target = normal_ranges.get(tipo_animal, 70)
+        
+        # NUEVO: Posibilidad aleatoria de generar anomalía (para variar alertas entre animales)
+        # Hash del collar_id para distribuir anomalías de forma más equitativa
+        hash_val = int(hashlib.md5(collar_id.encode()).hexdigest(), 16) % 100
+        
+        if allow_anomalies and random.random() < 0.08:  # 8% de probabilidad
+            # Usar hash para variar el tipo de anomalía por animal
+            if hash_val % 3 == 0:  # 33% de animales tienden a agitación
+                # Empujar hacia agitación (>120 BPM para ovino/bovino, >50 para equino)
+                delta += random.randint(12, 18)
+            elif hash_val % 3 == 1:  # 33% de animales tienden a bajo estímulo
+                # Empujar hacia bajo estímulo (<40 BPM)
+                delta -= random.randint(12, 18)
+            # Resto 33% se mantienen normales
+        # Si está lejos del target, empujar hacia él
+        elif abs(current - target) > 20:
+            direction = 1 if current < target else -1
+            delta += direction * 5
+        
+        new_bpm = current + delta
+        new_bpm = max(min_bpm, min(max_bpm, new_bpm))
+        new_bpm = int(new_bpm)
+        
+        self.vital_signs[collar_id]['bpm'] = new_bpm
+        self.vital_signs[collar_id]['last_bpm_update'] = time.time()
+        
+        return new_bpm
+    
+    def get_current_vitals(self, collar_id):
+        """Obtiene signos vitales actuales"""
+        if collar_id not in self.vital_signs:
+            return None, None
+        
+        return (
+            self.vital_signs[collar_id]['temperatura'],
+            self.vital_signs[collar_id]['bpm']
+        )
+    
+    def can_send_alert(self, collar_id, alert_type, cooldown_seconds=60):
+        """Verifica si se puede enviar una alerta (cooldown)"""
+        if collar_id not in self.alert_cooldown:
+            return True
+        
+        last_alert_time = self.alert_cooldown[collar_id].get(alert_type, 0)
+        return (time.time() - last_alert_time) > cooldown_seconds
+    
+    def mark_alert_sent(self, collar_id, alert_type):
+        """Marca que se envió una alerta"""
+        if collar_id not in self.alert_cooldown:
+            self.alert_cooldown[collar_id] = {}
+        
+        self.alert_cooldown[collar_id][alert_type] = time.time()
 
-    def vary_vital_sign(self, current_value, variation, min_val, max_val):
-        """Aplica variación natural a un signo vital (V5)"""
-        if isinstance(current_value, int):
-            delta = random.randint(-int(variation), int(variation))
-            new_value = current_value + delta
-        else:
-            delta = random.uniform(-variation, variation)
-            new_value = current_value + delta
+
+class Command(BaseCommand):
+    help = 'Simulador CAMPORT - Signos Vitales Realistas con Intervalos Independientes'
+
+    def add_arguments(self, parser):
+        # Intervalos independientes
+        parser.add_argument('--interval-movement', type=int, default=3,
+                          help='Intervalo de actualización de movimiento en segundos (default: 3)')
+        parser.add_argument('--interval-temperature', type=int, default=5,
+                          help='Intervalo de actualización de temperatura en segundos (default: 5)')
+        parser.add_argument('--interval-bpm', type=int, default=2,
+                          help='Intervalo de actualización de BPM en segundos (default: 2)')
         
-        return max(min_val, min(max_val, new_value))
+        # Parámetros de movimiento
+        parser.add_argument('--movement-range', type=float, default=0.0003,
+                          help='Rango de movimiento por paso (default: 0.0003)')
+        
+        # Oveja negra
+        parser.add_argument('--black-sheep', type=str, default=None,
+                          help='ID del collar de la "oveja negra"')
+        parser.add_argument('--escape-probability', type=float, default=0.15,
+                          help='Probabilidad de escape de la oveja negra (default: 0.15)')
+        
+        # Alertas
+        parser.add_argument(
+            '--alert-cooldown-vitals',
+            type=int,
+            default=180,
+            help='Segundos de cooldown entre alertas de signos vitales (temp/BPM) (default: 180)'
+        )
+        parser.add_argument(
+            '--alert-cooldown-perimeter',
+            type=int,
+            default=60,
+            help='Segundos de cooldown entre alertas de perímetro (default: 60)'
+        )
+        parser.add_argument(
+            '--api-url',
+            type=str,
+            default=os.environ.get('SIMULATOR_API_URL', 'http://localhost:8000/api'),
+            help='URL base de la API HTTP para obtener JWT',
+        )
+        parser.add_argument(
+            '--ws-url',
+            type=str,
+            default=os.environ.get('SIMULATOR_WS_URL', 'ws://localhost:8000/ws/telemetria/'),
+            help='URL del WebSocket de telemetría',
+        )
+        parser.add_argument(
+            '--origin',
+            type=str,
+            default=os.environ.get('SIMULATOR_ORIGIN', ''),
+            help='Header Origin permitido por ALLOWED_HOSTS',
+        )
+        parser.add_argument(
+            '--username',
+            type=str,
+            default=os.environ.get('SIMULATOR_USERNAME', 'simulator'),
+            help='Usuario de cuenta de servicio con permiso api.add_telemetria',
+        )
+        parser.add_argument(
+            '--password',
+            type=str,
+            default=os.environ.get('SIMULATOR_PASSWORD', ''),
+            help='Contraseña de la cuenta de servicio (preferir variable SIMULATOR_PASSWORD)',
+        )
+
+    def _post_json(self, url, payload):
+        body = json.dumps(payload).encode('utf-8')
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={'Content-Type': 'application/json'},
+            method='POST',
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read().decode('utf-8'))
+
+    def obtain_tokens(self):
+        """Obtiene par access/refresh JWT desde /api/token/ usando la cuenta de servicio."""
+        if not self.sim_password:
+            raise RuntimeError(
+                'Falta SIMULATOR_PASSWORD (o --password). '
+                'Configura la cuenta de servicio con manage.py ensure_simulator_user.'
+            )
+        token_url = f"{self.api_url.rstrip('/')}/token/"
+        data = self._post_json(
+            token_url,
+            {'username': self.sim_username, 'password': self.sim_password},
+        )
+        self.access_token = data['access']
+        self.refresh_token = data.get('refresh')
+        return self.access_token
+
+    def refresh_access_token(self):
+        """Renueva el token de acceso o vuelve a autenticarse si el refresh venció."""
+        if self.refresh_token:
+            try:
+                refresh_url = f"{self.api_url.rstrip('/')}/token/refresh/"
+                data = self._post_json(refresh_url, {'refresh': self.refresh_token})
+                self.access_token = data['access']
+                return self.access_token
+            except (urllib.error.URLError, KeyError, ValueError):
+                pass
+        return self.obtain_tokens()
+
+    def handle(self, *args, **options):
+        self.interval_movement = options['interval_movement']
+        self.interval_temperature = options['interval_temperature']
+        self.interval_bpm = options['interval_bpm']
+        self.movement_range = options['movement_range']
+        self.black_sheep_id = options['black_sheep']
+        self.escape_probability = options['escape_probability']
+        self.alert_cooldown_vitals = options['alert_cooldown_vitals']
+        self.alert_cooldown_perimeter = options['alert_cooldown_perimeter']
+        self.api_url = options['api_url']
+        self.ws_url = options['ws_url']
+        parsed_api = urllib.parse.urlparse(self.api_url)
+        default_origin = f'{parsed_api.scheme}://{parsed_api.netloc}' if parsed_api.netloc else 'http://localhost:8000'
+        self.ws_origin = options['origin'].strip() or default_origin
+        self.sim_username = options['username']
+        self.sim_password = options['password']
+        self.access_token = None
+        self.refresh_token = None
+
+        self.stdout.write(self.style.SUCCESS('=' * 95))
+        self.stdout.write(self.style.SUCCESS('CAMPORT - SIMULADOR DE COLLARES CON SIGNOS VITALES REALISTAS'))
+        self.stdout.write(self.style.SUCCESS('=' * 95))
+        self.stdout.write(self.style.SUCCESS('\nINTERVALOS INDEPENDIENTES:'))
+        self.stdout.write(f'   Movimiento: {self.interval_movement}s')
+        self.stdout.write(f'   Temperatura: {self.interval_temperature}s')
+        self.stdout.write(f'   Frecuencia cardiaca (BPM): {self.interval_bpm}s')
+
+        self.stdout.write(self.style.SUCCESS('\nSISTEMA DE ALERTAS INTELIGENTES:'))
+        self.stdout.write('   Solo para animales con geocerca asignada')
+        self.stdout.write(f'   Cooldown alertas vitales (Temp/BPM): {self.alert_cooldown_vitals}s')
+        self.stdout.write(f'   Cooldown alertas perimetro: {self.alert_cooldown_perimeter}s')
+        self.stdout.write('   Fiebre: >40°C | Hipotermia: <37.5°C')
+        self.stdout.write('   Agitacion: >120 BPM | Bajo estimulo: <40 BPM')
+        self.stdout.write('   Fuga: Fuera de perimetro')
+
+        self.stdout.write(self.style.WARNING(f'\nOveja negra: {self.black_sheep_id or "Seleccion automatica"}'))
+        self.stdout.write(self.style.SUCCESS('=' * 95 + '\n'))
+
+        try:
+            asyncio.run(self.run_simulation())
+        except KeyboardInterrupt:
+            self.stdout.write(self.style.WARNING('\nSimulacion detenida'))
+            self.stdout.write(self.style.SUCCESS('Gracias por usar CAMPORT\n'))
+
+    async def run_simulation(self):
+        """Ejecuta simulación autenticada con JWT y renovación automática si el token vence."""
+        self.vitals_manager = VitalSignsManager()
+        self.animal_positions = {}
+        self.black_sheep = None
+        self.black_sheep_escaped = False
+        self.geofence_coords_cache = {}
+
+        await asyncio.to_thread(self.obtain_tokens)
+        await self.initialize_simulation()
+
+        while True:
+            try:
+                async with websockets.connect(
+                    self.ws_url,
+                    subprotocols=['bearer', self.access_token],
+                    origin=self.ws_origin,
+                ) as websocket:
+                    self.websocket = websocket
+                    self.stdout.write(self.style.SUCCESS('✓ Conectado a WebSocket autenticado\n'))
+
+                    tasks = [
+                        asyncio.create_task(self.movement_loop(), name='movement'),
+                        asyncio.create_task(self.temperature_loop(), name='temperature'),
+                        asyncio.create_task(self.bpm_loop(), name='bpm'),
+                        asyncio.create_task(self.stats_loop(), name='stats'),
+                        asyncio.create_task(self.response_handler_loop(), name='response_handler'),
+                        asyncio.create_task(self.periodic_alert_check_loop(), name='periodic_alerts'),
+                    ]
+
+                    try:
+                        await asyncio.gather(*tasks)
+                    finally:
+                        for task in tasks:
+                            task.cancel()
+                        await asyncio.gather(*tasks, return_exceptions=True)
+
+            except websockets.exceptions.ConnectionClosed as e:
+                if e.code == 4001:
+                    self.stdout.write(self.style.WARNING('Token JWT expirado, renovando sesión...'))
+                    await asyncio.to_thread(self.refresh_access_token)
+                    continue
+                self.stdout.write(self.style.ERROR(f'\n❌ Conexión WebSocket cerrada ({e.code}): {e.reason}'))
+                break
+            except websockets.exceptions.WebSocketException as e:
+                self.stdout.write(self.style.ERROR(f'\n❌ Error WebSocket: {e}'))
+                break
+            except Exception as e:
+                self.stdout.write(self.style.ERROR(f'\n❌ Error: {e}'))
+                break
+
+    async def initialize_simulation(self):
+        """Inicializa estado de la simulación"""
+        # Obtener animales
+        animales_data = await self.get_animals_with_geofences()
+        
+        # Inicializar signos vitales y posiciones
+        for animal_data in animales_data:
+            collar_id = animal_data['collar_id']
+            tipo_animal = animal_data['tipo_animal']
+            
+            # Inicializar signos vitales
+            self.vitals_manager.initialize_animal(collar_id, tipo_animal)
+            
+            # Inicializar posición
+            if animal_data['geocerca']:
+                geo_data = animal_data['geocerca']
+                coords = [(c['lng'], c['lat']) for c in geo_data['coordenadas']]
+                polygon = Polygon(coords)
+                centroid = polygon.centroid
+                
+                # Posición inicial
+                current_pos = await self.get_last_position(collar_id)
+                if current_pos:
+                    lat, lng = current_pos['latitud'], current_pos['longitud']
+                    # Verificar si está dentro
+                    if not polygon.contains(Point(lng, lat)):
+                        lat, lng = centroid.y, centroid.x
+                else:
+                    lat, lng = centroid.y, centroid.x
+                
+                self.animal_positions[collar_id] = {'lat': lat, 'lng': lng}
+        
+        # Inicializar oveja negra
+        self.black_sheep = await self.initialize_black_sheep(self.black_sheep_id)
+        if self.black_sheep:
+            self.stdout.write(
+                self.style.WARNING(f'🐑 OVEJA NEGRA: {self.black_sheep["display_id"]}\n')
+            )
+
+    async def movement_loop(self):
+        """Loop independiente para actualización de movimiento"""
+        cycle = 0
+        while True:
+            cycle += 1
+            try:
+                animales_data = await self.get_animals_with_geofences()
+                
+                for animal_data in animales_data:
+                    collar_id = animal_data['collar_id']
+                    
+                    if collar_id not in self.animal_positions:
+                        continue
+                    
+                    # Obtener geocerca
+                    if not animal_data['geocerca']:
+                        continue
+                    
+                    geo_data = animal_data['geocerca']
+                    coords = [(c['lng'], c['lat']) for c in geo_data['coordenadas']]
+                    polygon = Polygon(coords)
+                    centroid = polygon.centroid
+                    
+                    # Posición actual
+                    lat = self.animal_positions[collar_id]['lat']
+                    lng = self.animal_positions[collar_id]['lng']
+                    
+                    # Verificar si está dentro
+                    if not polygon.contains(Point(lng, lat)):
+                        # Reposicionar
+                        lat, lng = centroid.y, centroid.x
+                    else:
+                        # Movimiento normal
+                        is_black_sheep = (self.black_sheep and collar_id == self.black_sheep['collar_id'])
+                        
+                        if is_black_sheep and not self.black_sheep_escaped:
+                            if random.random() < self.escape_probability:
+                                # Escape
+                                lat, lng = self.escape_movement(lat, lng, polygon, centroid, self.movement_range)
+                                self.black_sheep_escaped = True
+                            else:
+                                lat, lng = self.random_walk_movement(lat, lng, polygon, self.movement_range)
+                        elif is_black_sheep and self.black_sheep_escaped:
+                            lat, lng = self.continue_escape(lat, lng, polygon, centroid, self.movement_range)
+                            if random.random() < 0.05:
+                                self.black_sheep_escaped = False
+                                lat, lng = centroid.y, centroid.x
+                        else:
+                            lat, lng = self.random_walk_movement(lat, lng, polygon, self.movement_range)
+                    
+                    # Actualizar posición
+                    self.animal_positions[collar_id] = {'lat': lat, 'lng': lng}
+                
+                await asyncio.sleep(self.interval_movement)
+                
+            except Exception as e:
+                self.stdout.write(self.style.ERROR(f'Error en movement_loop: {e}'))
+                await asyncio.sleep(self.interval_movement)
+
+    async def temperature_loop(self):
+        """Loop independiente para actualización de temperatura"""
+        await asyncio.sleep(1)  # Offset inicial
+        
+        while True:
+            try:
+                animales_data = await self.get_animals_with_geofences()
+                
+                for animal_data in animales_data:
+                    collar_id = animal_data['collar_id']
+                    display_id = animal_data['display_id']
+                    
+                    # Actualizar temperatura
+                    temp = self.vitals_manager.update_temperature(collar_id)
+                    
+                    if temp and animal_data['geocerca']:  # Solo alertas si tiene geocerca
+                        # Verificar alertas de temperatura
+                        await self.check_temperature_alert(collar_id, display_id, temp, animal_data)
+                    
+                    # Enviar telemetría
+                    if collar_id in self.animal_positions:
+                        pos = self.animal_positions[collar_id]
+                        temp, bpm = self.vitals_manager.get_current_vitals(collar_id)
+                        
+                        if temp and bpm:
+                            await self.send_telemetry(collar_id, pos['lat'], pos['lng'], temp, bpm)
+                
+                await asyncio.sleep(self.interval_temperature)
+                
+            except Exception as e:
+                self.stdout.write(self.style.ERROR(f'Error en temperature_loop: {e}'))
+                await asyncio.sleep(self.interval_temperature)
+
+    async def bpm_loop(self):
+        """Loop independiente para actualización de BPM"""
+        await asyncio.sleep(0.5)  # Offset inicial
+        
+        while True:
+            try:
+                animales_data = await self.get_animals_with_geofences()
+                
+                for animal_data in animales_data:
+                    collar_id = animal_data['collar_id']
+                    display_id = animal_data['display_id']
+                    
+                    # Actualizar BPM
+                    bpm = self.vitals_manager.update_bpm(collar_id)
+                    
+                    if bpm and animal_data['geocerca']:  # Solo alertas si tiene geocerca
+                        # Verificar alertas de BPM
+                        await self.check_bpm_alert(collar_id, display_id, bpm, animal_data)
+                
+                await asyncio.sleep(self.interval_bpm)
+                
+            except Exception as e:
+                self.stdout.write(self.style.ERROR(f'Error en bpm_loop: {e}'))
+                await asyncio.sleep(self.interval_bpm)
+
+    async def stats_loop(self):
+        """Loop para mostrar estadísticas periódicas"""
+        await asyncio.sleep(2)
+        cycle = 0
+        
+        while True:
+            cycle += 1
+            try:
+                animales_data = await self.get_animals_with_geofences()
+                
+                self.stdout.write(self.style.SUCCESS(f'\n━━━ ESTADÍSTICAS CICLO #{cycle} ━━━'))
+                
+                for animal_data in animales_data:
+                    collar_id = animal_data['collar_id']
+                    display_id = animal_data['display_id']
+                    
+                    if collar_id not in self.animal_positions:
+                        continue
+                    
+                    temp, bpm = self.vitals_manager.get_current_vitals(collar_id)
+                    pos = self.animal_positions[collar_id]
+                    
+                    # Estado
+                    has_geo = '✅' if animal_data['geocerca'] else '❌'
+                    is_black = '🐑' if self.black_sheep and collar_id == self.black_sheep['collar_id'] else ''
+                    
+                    self.stdout.write(
+                        f'  {has_geo} {display_id}{is_black}: '
+                        f'Temp={temp:.1f}°C | BPM={bpm} | '
+                        f'Pos=({pos["lat"]:.5f}, {pos["lng"]:.5f})'
+                    )
+                
+                await asyncio.sleep(10)  # Estadísticas cada 10s
+                
+            except Exception:
+                await asyncio.sleep(10)
+
+    async def response_handler_loop(self):
+        """Loop dedicado para manejar respuestas del WebSocket sin bloquear otros loops."""
+        while True:
+            try:
+                await asyncio.wait_for(self.websocket.recv(), timeout=1.0)
+            except asyncio.TimeoutError:
+                pass
+            except websockets.exceptions.ConnectionClosed:
+                raise
+            except Exception:
+                await asyncio.sleep(0.5)
+    
+    async def periodic_alert_check_loop(self):
+        """Loop periódico para verificar y forzar envío de telemetría (asegura actualizaciones)"""
+        await asyncio.sleep(5)  # Esperar un poco antes de iniciar
+        
+        while True:
+            try:
+                # Cada cierto tiempo, enviar telemetría de todos los animales
+                # Esto asegura que el frontend siempre tenga datos actualizados
+                animales_data = await self.get_animals_with_geofences()
+                
+                for animal_data in animales_data:
+                    collar_id = animal_data['collar_id']
+                    
+                    if collar_id in self.animal_positions:
+                        pos = self.animal_positions[collar_id]
+                        temp, bpm = self.vitals_manager.get_current_vitals(collar_id)
+                        
+                        if temp and bpm:
+                            await self.send_telemetry(collar_id, pos['lat'], pos['lng'], temp, bpm)
+                
+                # Esperar 15 segundos antes de la próxima verificación
+                await asyncio.sleep(15)
+                
+            except Exception as e:
+                self.stdout.write(self.style.ERROR(f'Error en periodic_alert_check_loop: {e}'))
+                await asyncio.sleep(15)
+
+    async def send_telemetry(self, collar_id, lat, lng, temp, bpm):
+        """Envía telemetría al WebSocket"""
+        try:
+            telemetria = {
+                'collar_id': collar_id,
+                'latitud': round(lat, 6),
+                'longitud': round(lng, 6),
+                'temperatura_corporal': round(temp, 1),
+                'frecuencia_cardiaca': int(bpm)
+            }
+            
+            await self.websocket.send(json.dumps(telemetria))
+            # NO leer respuesta aquí - se maneja en response_handler_loop
+                
+        except Exception:
+            pass  # Silenciar errores de envío
+
+    async def check_temperature_alert(self, collar_id, display_id, temp, animal_data):
+        """Registra en consola eventos de temperatura según umbrales R10."""
+        if temp > 40.0:
+            if self.vitals_manager.can_send_alert(collar_id, 'temp', self.alert_cooldown_vitals):
+                self.stdout.write(
+                    self.style.ERROR(f'  🌡️🔥 ALERTA: {display_id} - FIEBRE: {temp}°C')
+                )
+                self.vitals_manager.mark_alert_sent(collar_id, 'temp')
+
+        elif temp < 37.5:
+            if self.vitals_manager.can_send_alert(collar_id, 'temp', self.alert_cooldown_vitals):
+                self.stdout.write(
+                    self.style.ERROR(f'  🌡️❄️  ALERTA: {display_id} - HIPOTERMIA: {temp}°C')
+                )
+                self.vitals_manager.mark_alert_sent(collar_id, 'temp')
+
+    async def check_bpm_alert(self, collar_id, display_id, bpm, animal_data):
+        """Registra en consola eventos de frecuencia cardíaca según umbrales R10."""
+        if bpm > 120:
+            if self.vitals_manager.can_send_alert(collar_id, 'bpm', self.alert_cooldown_vitals):
+                self.stdout.write(
+                    self.style.ERROR(f'  ❤️⚡ ALERTA: {display_id} - AGITACIÓN: {bpm} BPM')
+                )
+                self.vitals_manager.mark_alert_sent(collar_id, 'bpm')
+
+        elif bpm < 40:
+            if self.vitals_manager.can_send_alert(collar_id, 'bpm', self.alert_cooldown_vitals):
+                self.stdout.write(
+                    self.style.ERROR(f'  ❤️💤 ALERTA: {display_id} - BAJO ESTÍMULO: {bpm} BPM')
+                )
+                self.vitals_manager.mark_alert_sent(collar_id, 'bpm')
+
+    # =============== MÉTODOS DE SOPORTE ===============
+    
+    @sync_to_async
+    def get_animals_with_geofences(self):
+        """Obtiene todos los animales con sus geocercas"""
+        animales = Animal.objects.select_related('geocerca').all()
+        result = []
+        
+        for animal in animales:
+            data = {
+                'collar_id': animal.collar_id,
+                'display_id': animal.display_id,
+                'tipo_animal': animal.tipo_animal,
+                'geocerca': None
+            }
+            
+            if animal.geocerca and animal.geocerca.activa:
+                data['geocerca'] = {
+                    'id': animal.geocerca.id,
+                    'nombre': animal.geocerca.nombre,
+                    'coordenadas': animal.geocerca.coordenadas
+                }
+            
+            result.append(data)
+        
+        return result
+
+    @sync_to_async
+    def get_last_position(self, collar_id):
+        """Obtiene la última posición registrada"""
+        telemetria = Telemetria.objects.filter(
+            animal__collar_id=collar_id
+        ).order_by('-timestamp').first()
+        
+        if telemetria:
+            return {
+                'latitud': telemetria.latitud,
+                'longitud': telemetria.longitud
+            }
+        return None
+
+    @sync_to_async
+    def initialize_black_sheep(self, black_sheep_id):
+        """Inicializa la oveja negra"""
+        if black_sheep_id:
+            try:
+                animal = Animal.objects.get(collar_id=black_sheep_id)
+                return {
+                    'collar_id': animal.collar_id,
+                    'display_id': animal.display_id,
+                    'tipo_animal': animal.tipo_animal
+                }
+            except Animal.DoesNotExist:
+                pass
+        
+        animales = list(Animal.objects.all())
+        if animales:
+            animal = random.choice(animales)
+            return {
+                'collar_id': animal.collar_id,
+                'display_id': animal.display_id,
+                'tipo_animal': animal.tipo_animal
+            }
+        return None
+
+    def random_walk_movement(self, lat, lng, polygon, movement_range):
+        """Random walk puro"""
+        delta_lat = random.uniform(-movement_range, movement_range)
+        delta_lng = random.uniform(-movement_range, movement_range)
+        
+        nueva_lat = lat + delta_lat
+        nueva_lng = lng + delta_lng
+        
+        if polygon.contains(Point(nueva_lng, nueva_lat)):
+            return nueva_lat, nueva_lng
+        else:
+            rebote_lat = lat - delta_lat * 0.5
+            rebote_lng = lng - delta_lng * 0.5
+            
+            if polygon.contains(Point(rebote_lng, rebote_lat)):
+                return rebote_lat, rebote_lng
+            else:
+                return lat, lng
+
+    def escape_movement(self, lat, lng, polygon, centroid, movement_range):
+        """Movimiento de escape"""
+        vector_lat = lat - centroid.y
+        vector_lng = lng - centroid.x
+        
+        if abs(vector_lat) < 0.00001 and abs(vector_lng) < 0.00001:
+            vector_lat = random.choice([-1, 1]) * 0.0001
+            vector_lng = random.choice([-1, 1]) * 0.0001
+        
+        magnitude = (vector_lat**2 + vector_lng**2) ** 0.5
+        if magnitude > 0:
+            vector_lat /= magnitude
+            vector_lng /= magnitude
+        
+        escape_factor = random.uniform(3, 5)
+        return lat + vector_lat * movement_range * escape_factor, lng + vector_lng * movement_range * escape_factor
+
+    def continue_escape(self, lat, lng, polygon, centroid, movement_range):
+        """Continuar escape"""
+        vector_lat = lat - centroid.y
+        vector_lng = lng - centroid.x
+        
+        magnitude = (vector_lat**2 + vector_lng**2) ** 0.5
+        if magnitude > 0:
+            vector_lat /= magnitude
+            vector_lng /= magnitude
+        
+        escape_factor = random.uniform(1.5, 2.5)
+        delta_lat = vector_lat * movement_range * escape_factor + random.uniform(-movement_range, movement_range) * 0.5
+        delta_lng = vector_lng * movement_range * escape_factor + random.uniform(-movement_range, movement_range) * 0.5
+        
+        return lat + delta_lat, lng + delta_lng

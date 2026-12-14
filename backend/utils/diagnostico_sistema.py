@@ -5,14 +5,16 @@ Este script verifica el estado actual del sistema sin necesidad de WebSocket
 """
 
 import os
+
 import django
 
 # Configurar Django
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ganadoproject.settings')
 django.setup()
 
-from api.models import Animal, Telemetria, Alerta, Geocerca, AlertaUsuario
-from django.contrib.auth import get_user_model
+from api.models import Alerta, AlertaUsuario, Animal, Geocerca, Telemetria  # noqa: E402
+from django.contrib.auth import get_user_model  # noqa: E402
+
 User = get_user_model()
 
 def print_section(title):
@@ -110,8 +112,9 @@ def diagnostico_completo():
         problemas.append(f"❌ {geocercas_inactivas} geocercas INACTIVAS")
     
     # Verificar si hay telemetría reciente (últimos 5 minutos)
-    from django.utils import timezone
     from datetime import timedelta
+
+    from django.utils import timezone
     hace_5_min = timezone.now() - timedelta(minutes=5)
     telemetria_reciente = Telemetria.objects.filter(timestamp__gte=hace_5_min).count()
     
@@ -138,7 +141,7 @@ def diagnostico_completo():
     print_section("8. COMANDOS ÚTILES")
     print("Para iniciar el sistema completo:")
     print("  1. Backend:   cd backend && python manage.py runserver")
-    print("  2. Simulador: cd backend && python simulator.py")
+    print("  2. Simulador: cd backend && python manage.py simulate_collars")
     print("  3. Frontend:  cd frontend && npm run dev")
     print("\nPara limpiar datos:")
     print("  - Telemetría:  python -c \"from api.models import Telemetria; Telemetria.objects.all().delete()\"")

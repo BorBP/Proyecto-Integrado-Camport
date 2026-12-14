@@ -1,10 +1,12 @@
-import django
 import os
+
+import django
+from shapely.geometry import Polygon
+
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ganadoproject.settings')
 django.setup()
 
-from api.models import Animal, Telemetria
-from shapely.geometry import Polygon
+from api.models import Animal, Telemetria  # noqa: E402
 
 print("🔄 Reiniciando posiciones de animales al centroide de sus geocercas...\n")
 
