@@ -26,6 +26,8 @@
   align-items: center;
   gap: 10px;
   text-wrap: balance;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .header-actions {
@@ -33,6 +35,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
+  min-width: 0;
 }
 
 .connection-status {
@@ -68,6 +71,9 @@
   border-radius: 999px;
   font-size: 14px;
   color: var(--color-text);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .admin-badge {
