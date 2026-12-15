@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { userService } from '../../services/api';
+import Icon from '../common/Icons';
 import './Tables.css';
 
 const UserTable = () => {
@@ -86,7 +87,7 @@ const UserTable = () => {
     <div className="table-container">
       <div className="table-header">
         <h2>Gestión de Usuarios</h2>
-        <button onClick={() => setShowForm(!showForm)} className="btn-add">
+        <button type="button" onClick={() => setShowForm(!showForm)} className="btn-add">
           {showForm ? 'Cancelar' : '+ Nuevo Usuario'}
         </button>
       </div>
@@ -95,20 +96,26 @@ const UserTable = () => {
         <form onSubmit={handleSubmit} className="form-card">
           <div className="form-row">
             <div className="form-group">
-              <label>Usuario*</label>
+              <label htmlFor="user-username">Usuario*</label>
               <input
+                id="user-username"
                 type="text"
+                autoComplete="username"
+                spellCheck={false}
                 value={formData.username}
-                onChange={(e) => setFormData({...formData, username: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, username: e.target.value })}
                 required
               />
             </div>
             <div className="form-group">
-              <label>Email*</label>
+              <label htmlFor="user-email">Email*</label>
               <input
+                id="user-email"
                 type="email"
+                autoComplete="email"
+                spellCheck={false}
                 value={formData.email}
-                onChange={(e) => setFormData({...formData, email: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                 required
               />
             </div>
@@ -116,39 +123,46 @@ const UserTable = () => {
 
           <div className="form-row">
             <div className="form-group">
-              <label>Nombre</label>
+              <label htmlFor="user-first-name">Nombre</label>
               <input
+                id="user-first-name"
                 type="text"
+                autoComplete="given-name"
                 value={formData.first_name}
-                onChange={(e) => setFormData({...formData, first_name: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
               />
             </div>
             <div className="form-group">
-              <label>Apellido</label>
+              <label htmlFor="user-last-name">Apellido</label>
               <input
+                id="user-last-name"
                 type="text"
+                autoComplete="family-name"
                 value={formData.last_name}
-                onChange={(e) => setFormData({...formData, last_name: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, last_name: e.target.value })}
               />
             </div>
           </div>
 
           <div className="form-row">
             <div className="form-group">
-              <label>RUT*</label>
+              <label htmlFor="user-rut">RUT*</label>
               <input
+                id="user-rut"
                 type="text"
+                spellCheck={false}
                 value={formData.RUT}
-                onChange={(e) => setFormData({...formData, RUT: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, RUT: e.target.value })}
                 required
               />
             </div>
             <div className="form-group">
-              <label>Fecha de Nacimiento*</label>
+              <label htmlFor="user-birth-date">Fecha de Nacimiento*</label>
               <input
+                id="user-birth-date"
                 type="date"
                 value={formData.fecha_nacimiento}
-                onChange={(e) => setFormData({...formData, fecha_nacimiento: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, fecha_nacimiento: e.target.value })}
                 required
               />
             </div>
@@ -156,19 +170,22 @@ const UserTable = () => {
 
           <div className="form-row">
             <div className="form-group">
-              <label>Domicilio*</label>
+              <label htmlFor="user-address">Domicilio*</label>
               <input
+                id="user-address"
                 type="text"
+                autoComplete="street-address"
                 value={formData.domicilio}
-                onChange={(e) => setFormData({...formData, domicilio: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, domicilio: e.target.value })}
                 required
               />
             </div>
             <div className="form-group">
-              <label>Sexo*</label>
+              <label htmlFor="user-sex">Sexo*</label>
               <select
+                id="user-sex"
                 value={formData.sexo}
-                onChange={(e) => setFormData({...formData, sexo: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, sexo: e.target.value })}
                 required
               >
                 <option value="M">Masculino</option>
@@ -180,22 +197,25 @@ const UserTable = () => {
 
           <div className="form-row">
             <div className="form-group">
-              <label>Contraseña{editing ? '' : '*'}</label>
+              <label htmlFor="user-password">Contraseña{editing ? '' : '*'}</label>
               <input
+                id="user-password"
                 type="password"
+                autoComplete="new-password"
                 value={formData.password}
-                onChange={(e) => setFormData({...formData, password: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                 required={!editing}
               />
             </div>
             <div className="form-group">
-              <label className="checkbox-label">
+              <label className="checkbox-label" htmlFor="user-is-staff">
                 <input
+                  id="user-is-staff"
                   type="checkbox"
                   checked={formData.is_staff}
-                  onChange={(e) => setFormData({...formData, is_staff: e.target.checked})}
+                  onChange={(e) => setFormData({ ...formData, is_staff: e.target.checked })}
                 />
-                Es Administrador
+                <span>Es Administrador</span>
               </label>
             </div>
           </div>
@@ -211,41 +231,55 @@ const UserTable = () => {
         </form>
       )}
 
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Usuario</th>
-            <th>Email</th>
-            <th>Nombre</th>
-            <th>RUT</th>
-            <th>Rol</th>
-            <th>Acciones</th>
-          </tr>
-        </thead>
-        <tbody>
-          {users.map(user => (
-            <tr key={user.id}>
-              <td>{user.username}</td>
-              <td>{user.email}</td>
-              <td>{user.first_name} {user.last_name}</td>
-              <td>{user.RUT}</td>
-              <td>
-                <span className={`badge ${user.is_staff ? 'badge-admin' : 'badge-user'}`}>
-                  {user.is_staff ? 'Admin' : 'Usuario'}
-                </span>
-              </td>
-              <td>
-                <button onClick={() => handleEdit(user)} className="btn-edit">
-                  ✏️
-                </button>
-                <button onClick={() => handleDelete(user.id)} className="btn-delete">
-                  🗑️
-                </button>
-              </td>
+      <div className="table-scroll">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Usuario</th>
+              <th>Email</th>
+              <th>Nombre</th>
+              <th>RUT</th>
+              <th>Rol</th>
+              <th>Acciones</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {users.map(user => (
+              <tr key={user.id}>
+                <td>{user.username}</td>
+                <td>{user.email}</td>
+                <td>{user.first_name} {user.last_name}</td>
+                <td className="tabular-nums">{user.RUT}</td>
+                <td>
+                  <span className={`badge ${user.is_staff ? 'badge-admin' : 'badge-user'}`}>
+                    {user.is_staff ? 'Admin' : 'Usuario'}
+                  </span>
+                </td>
+                <td>
+                  <div className="table-actions">
+                    <button
+                      type="button"
+                      onClick={() => handleEdit(user)}
+                      className="btn-edit"
+                      aria-label={`Editar usuario ${user.username}`}
+                    >
+                      <Icon name="edit" size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(user.id)}
+                      className="btn-delete"
+                      aria-label={`Eliminar usuario ${user.username}`}
+                    >
+                      <Icon name="trash" size={16} />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };

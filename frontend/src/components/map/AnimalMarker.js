@@ -1,28 +1,15 @@
 import React from 'react';
 import { Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
+import { getAnimalMarkerSvg } from '../common/Icons';
 
 const AnimalMarker = ({ animal, onClick }) => {
-  // Determinar el emoji según el tipo de animal
-  const getAnimalEmoji = (tipo) => {
-    switch(tipo) {
-      case 'OVINO':
-        return '🐑';
-      case 'BOVINO':
-        return '🐄';
-      case 'EQUINO':
-        return '🐎';
-      default:
-        return '📍';
-    }
-  };
-
-  // Crear icono personalizado con emoji
+  // Icono vectorial por especie para evitar emojis en el mapa
   const customIcon = L.divIcon({
-    html: `<div style="font-size: 30px; text-align: center;">${getAnimalEmoji(animal.tipo_animal)}</div>`,
+    html: getAnimalMarkerSvg(animal.tipo_animal),
     className: 'animal-marker',
-    iconSize: [40, 40],
-    iconAnchor: [20, 20],
+    iconSize: [36, 36],
+    iconAnchor: [18, 18],
   });
 
   const position = [animal.latitud || -38.8444, animal.longitud || -72.2946];

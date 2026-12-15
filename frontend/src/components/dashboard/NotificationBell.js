@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { alertaService } from '../../services/api';
+import Icon from '../common/Icons';
 import './NotificationBell.css';
 
 const NotificationBell = () => {
@@ -36,33 +37,42 @@ const NotificationBell = () => {
   };
 
   const getTipoColor = (tipo) => {
-    switch(tipo) {
+    switch (tipo) {
       case 'TEMPERATURA':
-        return '#ff9800';
+        return '#d97706';
       case 'FRECUENCIA':
-        return '#f44336';
+        return '#dc2626';
       case 'PERIMETRO':
-        return '#2196f3';
+        return '#1d4ed8';
       default:
-        return '#666';
+        return '#475569';
     }
   };
 
   return (
     <div className="notification-bell">
       <button
+        type="button"
         className="bell-button"
         onClick={() => setShowDropdown(!showDropdown)}
+        aria-label={noLeidas > 0 ? `Notificaciones (${noLeidas} sin leer)` : 'Notificaciones'}
+        aria-expanded={showDropdown}
       >
-        🔔
-        {noLeidas > 0 && <span className="badge">{noLeidas}</span>}
+        <Icon name="bell" size={20} />
+        {noLeidas > 0 && <span className="badge tabular-nums">{noLeidas}</span>}
       </button>
 
       {showDropdown && (
-        <div className="notification-dropdown">
+        <div className="notification-dropdown" role="region" aria-label="Notificaciones recientes">
           <div className="dropdown-header">
             <h4>Notificaciones</h4>
-            <button onClick={() => setShowDropdown(false)}>×</button>
+            <button
+              type="button"
+              onClick={() => setShowDropdown(false)}
+              aria-label="Cerrar notificaciones"
+            >
+              <Icon name="x" size={16} />
+            </button>
           </div>
           <div className="notification-list">
             {alertas.length === 0 ? (
@@ -76,18 +86,22 @@ const NotificationBell = () => {
                   <div
                     className="tipo-indicator"
                     style={{ backgroundColor: getTipoColor(alerta.alerta_detalle.tipo_alerta) }}
-                  ></div>
+                  />
                   <div className="notification-content">
                     <strong>{alerta.alerta_detalle.animal_collar}</strong>
                     <p>{alerta.alerta_detalle.mensaje}</p>
-                    <small>{new Date(alerta.alerta_detalle.timestamp).toLocaleString()}</small>
+                    <small className="tabular-nums">
+                      {new Date(alerta.alerta_detalle.timestamp).toLocaleString()}
+                    </small>
                   </div>
                   {!alerta.leido && (
                     <button
+                      type="button"
                       className="btn-mark-read"
                       onClick={() => marcarLeida(alerta.id)}
+                      aria-label={`Marcar alerta de ${alerta.alerta_detalle.animal_collar} como leída`}
                     >
-                      ✓
+                      <Icon name="check" size={14} />
                     </button>
                   )}
                 </div>

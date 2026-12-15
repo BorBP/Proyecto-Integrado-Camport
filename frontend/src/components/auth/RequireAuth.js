@@ -7,7 +7,7 @@ const RequireAuth = ({ children, requireAdmin = false }) => {
   const location = useLocation();
 
   if (loading) {
-    return <div>Cargando...</div>;
+    return <div role="status">Cargando…</div>;
   }
 
   if (!user) {
