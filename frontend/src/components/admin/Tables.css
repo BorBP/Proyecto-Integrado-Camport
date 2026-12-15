@@ -46,6 +46,7 @@
 .form-group {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .form-group label {
@@ -140,6 +141,7 @@
   padding: 14px 16px;
   text-align: left;
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .data-table tbody tr {

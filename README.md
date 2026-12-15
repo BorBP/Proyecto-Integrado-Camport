@@ -1,4 +1,4 @@
-# CAMPORT — Sistema de Monitoreo Ganadero en Tiempo Real
+# CAMPORT: Sistema de Monitoreo Ganadero en Tiempo Real
 
 [![CI](https://github.com/BorBP/Proyecto-Integrado-Camport/actions/workflows/ci.yml/badge.svg)](https://github.com/BorBP/Proyecto-Integrado-Camport/actions/workflows/ci.yml)
 ![Python 3.11](https://img.shields.io/badge/Python-3.11-blue)
@@ -57,7 +57,7 @@ flowchart LR
     end
 ```
 
-Detalle completo de diseño, middleware ASGI, índices y restricciones en [docs/arquitectura.md](docs/arquitectura.md).
+Detalle completo de diseño, middleware ASGI, índices y restricciones en [docs/arquitectura.md](docs/arquitectura.md) y en la decisión arquitectónica [docs/adr/001-websocket-subprotocolo-y-alertas.md](docs/adr/001-websocket-subprotocolo-y-alertas.md).
 
 ---
 
@@ -186,7 +186,7 @@ Suite actual: **48 tests** (API, matriz RBAC, WebSocket con `WebsocketCommunicat
 npm test
 npm run build
 ```
-Suite actual: **1 test** de Vitest + Testing Library verificando el redireccionamiento a login para visitantes no autenticados, y build de producción Vite sin errores.
+Suite actual: **6 tests** de Vitest + Testing Library verificando el redireccionamiento a login para visitantes no autenticados, etiquetas accesibles y controles semánticos de tablero/tablas, más build de producción Vite sin errores (`React.lazy` para `/user` y `/admin`).
 
 ---
 
