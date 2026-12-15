@@ -1,415 +1,208 @@
-# 🐄 CAMPORT - Sistema de Monitoreo de Ganado en Tiempo Real
+# CAMPORT — Sistema de Monitoreo Ganadero en Tiempo Real
 
-<p align="center">
-  <img src="https://img.shields.io/badge/version-8.0-blue.svg" alt="Version">
-  <img src="https://img.shields.io/badge/status-funcionando-success.svg" alt="Status">
-  <img src="https://img.shields.io/badge/django-5.0-green.svg" alt="Django">
-  <img src="https://img.shields.io/badge/react-18-61dafb.svg" alt="React">
-</p>
+[![CI](https://github.com/BorBP/Proyecto-Integrado-Camport/actions/workflows/ci.yml/badge.svg)](https://github.com/BorBP/Proyecto-Integrado-Camport/actions/workflows/ci.yml)
+![Python 3.11](https://img.shields.io/badge/Python-3.11-blue)
+![Django 5.2](https://img.shields.io/badge/Django-5.2-092E20)
+![React 19 + Vite](https://img.shields.io/badge/React_19-Vite_6-61DAFB)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-Sistema fullstack para monitoreo de ganado en tiempo real con geolocalización GPS, telemetría de signos vitales (temperatura, frecuencia cardíaca) y sistema de alertas inteligentes.
+Plataforma fullstack para monitoreo ganadero en tiempo real: visualización geográfica sobre mapas Leaflet, geocercas poligonales con Shapely, evaluación de signos vitales por WebSocket, gestión de alertas por rol y analítica operacional.
 
----
-
-## 📋 Tabla de Contenidos
-
-- [Inicio Rápido](#-inicio-rápido)
-- [Instalación Inicial](#-instalación-inicial)
-- [Características](#-características-principales)
-- [Documentación](#-documentación)
-- [Solución de Problemas](#-solución-de-problemas)
+> **Aviso sobre los datos de telemetría:** En esta versión **los collares son simulados por software** mediante `python manage.py simulate_collars`. No se conecta hardware GPS/LoRaWAN real.
 
 ---
 
-## 🚀 Inicio Rápido
+## Qué problema resuelve
 
-> **¿Primera vez?** Lee la [Guía de Instalación Inicial](#-instalación-inicial) primero.
+En predios ganaderos extensivos, detectar tarde fiebre, hipotermia, alteraciones cardíacas o fuga de animales fuera del potrero genera pérdidas productivas y sanitarias. CAMPORT centraliza:
+- Ingesta autenticada y validada de telemetría (posición, temperatura corporal y frecuencia cardíaca) por WebSocket.
+- Detección automática de anomalías respecto a umbrales fisiológicos y polígonos de geocerca, con control anti-spam por cooldown.
+- Flujo de resolución idempotente de alertas hacia reportes auditables, exportación CSV protegida contra inyección de fórmulas y KPIs analíticos (MTTR y signos vitales por especie).
 
-### Para Usuarios que ya Instalaron:
+---
 
-Ejecuta estos 3 comandos en **3 terminales diferentes**:
+## Stack tecnológico
 
-**Terminal 1 - Backend:**
-```powershell
-.\start-backend.ps1
+| Capa | Tecnologías |
+|---|---|
+| **Backend HTTP & ORM** | Python 3.11, Django 5.2 LTS, Django REST Framework, SimpleJWT, `django-environ`, `django-cors-headers` |
+| **Tiempo real & Geometría** | Django Channels 4, Daphne (ASGI), `websockets`, Shapely 2 (`Point` / `Polygon`) |
+| **Base de datos** | SQLite en desarrollo local; compatible con PostgreSQL vía `DATABASE_URL` |
+| **Frontend** | React 19, Vite 6, React Router 6, Axios, Leaflet / React-Leaflet, `reconnecting-websocket` |
+| **Calidad & CI** | Django `TestCase` / `ChannelsLive` (`WebsocketCommunicator`), Vitest + Testing Library + jsdom, `coverage`, `ruff`, GitHub Actions |
+
+---
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+    SIM["Simulador de Collares<br/>(manage.py simulate_collars)"] -->|"POST /api/token/"| API
+    SIM -->|"WS subprotocol ['bearer', jwt]"| ASGI
+    WEB["Frontend React + Vite<br/>(Mapa, Alertas, Admin)"] -->|"REST Bearer JWT"| API
+    WEB -->|"WS subprotocol ['bearer', jwt]"| ASGI
+
+    subgraph Backend Django 5.2 + Channels
+        ASGI["AllowedHostsOriginValidator<br/>+ JWTAuthMiddleware"] --> CONSUMER["TelemetriaConsumer"]
+        CONSUMER --> SER["TelemetriaInputSerializer"]
+        SER --> DB[(SQLite / PostgreSQL)]
+        CONSUMER --> ALERTS["services/alertas.py<br/>(Umbrales R10 + Cooldown)"]
+        ALERTS --> DB
+        ALERTS -->|"group_send"| CONSUMER
+        API["REST ViewSets + services/reportes.py"] --> DB
+    end
 ```
 
-**Terminal 2 - Frontend:**
-```powershell
-.\start-frontend.ps1
-```
-
-**Terminal 3 - Simulador:**
-```powershell
-.\start-simulator.ps1 v8
-```
-
-### Acceder al Sistema
-
-Una vez iniciados los 3 servicios, abre tu navegador:
-
-- **🌐 Aplicación Web:** http://localhost:3000
-- **👤 Usuario:** `admin`
-- **🔑 Contraseña:** definida en `backend/.env` (`SEED_ADMIN_PASSWORD`) o generada al ejecutar `python populate_db.py`
-
-### ¿Qué deberías ver?
-
-✅ Un mapa con 6 animales moviéndose en tiempo real  
-✅ Alertas apareciendo cuando hay anomalías  
-✅ Panel lateral con lista de animales  
-✅ Geocercas dibujadas en el mapa
+Detalle completo de diseño, middleware ASGI, índices y restricciones en [docs/arquitectura.md](docs/arquitectura.md).
 
 ---
 
-## 📚 Documentación
+## Matriz de permisos (RBAC)
 
-| Documento | Para Quién | Descripción |
-|-----------|-----------|-------------|
-| **[INICIO-RAPIDO.md](INICIO-RAPIDO.md)** ⚡ | Nuevos usuarios | Guía completa de inicio (2 minutos) |
-| **[DOCUMENTACION-COMPLETA.md](DOCUMENTACION-COMPLETA.md)** 📖 | Desarrolladores | Documentación técnica completa |
-| **[ESTRUCTURA-PROYECTO.md](ESTRUCTURA-PROYECTO.md)** 📋 | Desarrolladores | Organización del código |
-| **[REPORTE-PRUEBA-SISTEMA-COMPLETO.md](REPORTE-PRUEBA-SISTEMA-COMPLETO.md)** 🧪 | QA/Testing | Reporte de pruebas del sistema |
-
----
-
-## ✨ Características Principales
-
-### 🗺️ Monitoreo en Tiempo Real
-- Mapa interactivo con OpenStreetMap
-- 6 animales monitoreados simultáneamente
-- Actualización automática de posiciones cada 3 segundos
-- 3 geocercas activas con validación geométrica
-
-### 🚨 Sistema de Alertas Inteligente
-- **Temperatura:** Fiebre (>40°C) | Hipotermia (<37.5°C)
-- **Frecuencia Cardíaca:** Agitación (>100 BPM) | Bajo estímulo (<50 BPM)
-- **Perímetro:** Detección de fuga en tiempo real
-- **Cooldown anti-spam:** Vitales (180s) | Perímetro (60s)
-
-### 📊 Telemetría Avanzada
-- Intervalos independientes por tipo de dato
-- Variación gradual y realista de signos vitales
-- Almacenamiento histórico completo
-- Panel de administración para gestión
+| Recurso | Anónimo | Cuenta de servicio (`api.add_telemetria`) | Trabajador (`is_staff=False`) | Administrador (`is_staff=True`) |
+|---|---|---|---|---|
+| `GET/POST/PUT/DELETE /api/users/` | 401 | 403 | 403 | Permitido |
+| `GET /api/users/me/` | 401 | 200 | 200 | 200 |
+| `GET /api/animales/` y `/api/geocercas/` | 401 | Lectura | Lectura | Lectura |
+| `POST/PUT/PATCH/DELETE` animales y geocercas | 401 | 403 | 403 | Permitido |
+| `GET /api/telemetria/` | 401 | Lectura | Lectura | Lectura |
+| `POST /api/telemetria/` y envío por WS | 401 / Cierre | Permitido | 403 / Error WS | Permitido |
+| `/api/alertas/` y `POST .../resolver/` | 401 | Lectura / resolver | Lectura / resolver | Lectura / resolver |
+| `/api/alertas-usuario/` (bandeja propia) | 401 | Propias | Propias | Propias |
+| `/api/reportes/`, CSV y `/estadisticas/` | 401 | Permitido | Permitido | Permitido |
 
 ---
 
-## 📦 Instalación Inicial
+## Destacados de Base de Datos y Analítica
 
-> **⚠️ Importante:** Solo necesitas hacer esto **UNA VEZ** la primera vez que uses el proyecto.
+- **Cero consultas N+1:** `AnimalViewSet` usa `select_related('geocerca', 'agregado_por')` + `Subquery` anotadas (`-timestamp, -id`) para resolver el último estado de todo el rebaño en `<= 4` consultas SQL constantes (en lugar de `6N+2` y escaneo en memoria). `GeocercaViewSet`, `AlertaViewSet`, `AlertaUsuarioViewSet` y `ReporteViewSet` ejecutan `<= 4` queries constantes.
+- **Índices y `CheckConstraint`s:** Índices compuestos en `Telemetria(-timestamp)`, `Alerta(resuelta, -timestamp)`, `Alerta(animal, tipo_alerta, -timestamp)`, `AlertaUsuario(usuario, eliminada, leido)`, `Reporte(-fecha_generacion)` y `Geocerca(activa)`. Restricciones SQL en latitud/longitud/temperatura/BPM y `peso_kg > 0`.
+- **Analítica SQL en un paso (`GET /api/reportes/estadisticas/`):** Calcula totales, alertas activas/resueltas, tasa de resolución, **MTTR promedio en segundos** (`Avg(fecha_resolucion - timestamp)` con `DurationField`), desglose por tipo y animal, y resumen de temperatura/BPM (`avg`, `min`, `max`, `reading_count`) agrupado por especie, con rango de fechas opcional (`fecha_inicio` / `fecha_fin`).
+- **Integridad de reportes y CSV:** Resolución atómica e idempotente (`resolver_alerta_con_reporte`) que conserva la fecha original de resolución; exportación CSV con neutralización de inyección de fórmulas (`=`, `+`, `-`, `@`, `\t`, `\r`), `0.0` preservado, filtro inclusivo del día completo y `GET` sin mutaciones.
 
-### Requisitos Previos
+---
 
-Antes de comenzar, asegúrate de tener instalado:
+## Instalación y ejecución local (< 15 min)
 
-- **Python 3.12 o superior** - [Descargar](https://www.python.org/downloads/)
-- **Node.js 16 o superior** - [Descargar](https://nodejs.org/)
-- **Git** - [Descargar](https://git-scm.com/)
+### Requisitos previos
+- Python **3.11+**
+- Node.js **20+** (probado en CI con Node 22) y npm
+- Git
 
-### Paso 1: Clonar el Repositorio
+### 1. Clonar y configurar variables de entorno
 
 ```bash
 git clone https://github.com/BorBP/Proyecto-Integrado-Camport.git
 cd Proyecto-Integrado-Camport
 ```
 
-### Paso 2: Configurar el Backend
-
+**macOS / Linux:**
 ```bash
-cd backend
-
-# Crear entorno virtual
-python -m venv venv
-
-# Activar entorno virtual
-.\venv\Scripts\Activate.ps1     # Windows PowerShell
-# .\venv\Scripts\activate.bat   # Windows CMD
-# source venv/bin/activate       # Linux/Mac
-
-# Instalar dependencias
-pip install -r requirements.txt
-
-# Crear base de datos
-python manage.py migrate
-
-# Poblar con datos de prueba
-python populate_db.py
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
 ```
 
-**✅ Listo!** El backend está configurado.
+**Windows (PowerShell):**
+```powershell
+Copy-Item backend\.env.example backend\.env
+Copy-Item frontend\.env.example frontend\.env
+```
 
-### Paso 3: Configurar el Frontend
+Genera una `SECRET_KEY` segura y define `SIMULATOR_PASSWORD` en `backend/.env`:
+```bash
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
 
-Abre **otra terminal** y ejecuta:
+### 2. Configurar y levantar el Backend
 
+**macOS / Linux:**
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+python manage.py migrate
+python populate_db.py   # Solo con DEBUG=True; imprime credenciales iniciales una sola vez
+python manage.py runserver
+```
+
+**Windows (PowerShell):**
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt -r requirements-dev.txt
+python manage.py migrate
+python populate_db.py
+python manage.py runserver
+```
+
+### 3. Configurar y levantar el Frontend (nueva terminal)
+
+**macOS / Linux / Windows:**
 ```bash
 cd frontend
+npm ci
+npm run dev
+```
+La aplicación estará disponible en `http://localhost:5173` (o usa `.\start-frontend.ps1` en Windows).
 
-# Instalar dependencias
-npm install
+### 4. Iniciar el simulador de collares (opcional, nueva terminal)
+
+Configura `SIMULATOR_USERNAME=simulator` y `SIMULATOR_PASSWORD=<clave>` en `backend/.env` (o crea/actualiza la cuenta con `python manage.py ensure_simulator_user`).
+
+**macOS / Linux:**
+```bash
+cd backend
+source .venv/bin/activate
+python manage.py simulate_collars
 ```
 
-**✅ Listo!** El frontend está configurado.
-
-### Paso 4: Iniciar el Sistema
-
-Ahora puedes usar los [comandos de inicio rápido](#-inicio-rápido).
-
----
-
-## 🔧 Tecnologías Utilizadas
-
-<details>
-<summary><b>Backend (Django + WebSocket)</b></summary>
-
-- Django 5.0.3
-- Django REST Framework 3.14.0
-- Django Channels 4.0.0 (WebSocket)
-- Daphne (ASGI Server)
-- Shapely 2.0.2 (Geometría)
-- SQLite (Desarrollo) / PostgreSQL (Producción)
-
-</details>
-
-<details>
-<summary><b>Frontend (React)</b></summary>
-
-- React 18
-- React Leaflet (Mapas)
-- Leaflet.Editable
-- React Router DOM
-- Axios (HTTP)
-- ReconnectingWebSocket
-- Context API
-
-</details>
-
-<details>
-<summary><b>Simulador V8</b></summary>
-
-- Python asyncio
-- WebSockets
-- Intervalos independientes
-- Signos vitales realistas
-- Sistema de oveja negra
-
-</details>
-
----
-
-## 👥 Usuarios de Prueba
-
-El sistema viene con 2 usuarios pre-creados:
-
-| Usuario | Email | Contraseña | Rol |
-|---------|-------|------------|-----|
-| **admin** | admin@camport.local | `SEED_ADMIN_PASSWORD` o aleatoria | Administrador completo |
-| **trabajador** | trabajador@camport.local | `SEED_TRABAJADOR_PASSWORD` o aleatoria | Usuario estándar |
-| **simulator** | simulator@camport.local | `SEED_SIMULATOR_PASSWORD` o aleatoria | Cuenta de servicio (`api.add_telemetria`) |
-
----
-
-## 🐄 Animales en el Sistema
-
-El sistema viene con 6 animales de prueba:
-
-1. **BOVINO-001** → Asignado a "Perimetro secundario"
-2. **BOVINO-002** 🐑 → Asignado a "Perímetro Principal" (Oveja Negra)
-3. **EQUINO-001** → Asignado a "Perímetro Principal"
-4. **EQUINO-002** → Asignado a "home_dash"
-5. **OVINO-001** → Asignado a "Perimetro secundario"
-6. **OVINO-002** → Asignado a "Perimetro secundario"
-
-> **Nota:** La "Oveja Negra" (🐑) es un animal que tiene comportamiento errático y mayor tendencia a escapar.
-
----
-
-## 🎮 Versiones del Simulador
-
-El proyecto incluye 3 versiones del simulador. Usa **V8** (recomendado):
-
-| Versión | Características | Comando |
-|---------|----------------|---------|
-| V6 | Gravedad de centroide | `.\start-simulator.ps1 v6` |
-| V7 | Random walk natural | `.\start-simulator.ps1 v7` |
-| **V8** ⭐ | **Signos vitales realistas (RECOMENDADO)** | `.\start-simulator.ps1 v8` |
-
-**¿Por qué V8?**
-- ✅ Intervalos independientes (movimiento, temperatura, BPM)
-- ✅ Signos vitales con variación gradual y realista
-- ✅ Sistema de cooldown inteligente
-- ✅ Alertas más precisas
-
----
-
-## 🏗️ Estructura del Proyecto
-
-```
-CAMPORT/
-├── 📂 backend/                    # Servidor Django
-│   ├── 📂 api/                   # Aplicación principal
-│   │   ├── models.py             # Modelos de datos
-│   │   ├── views.py              # API REST
-│   │   ├── consumers.py          # WebSocket
-│   │   └── management/commands/  # Simuladores
-│   ├── 📂 utils/                 # Scripts de utilidad
-│   ├── populate_db.py            # Poblar base de datos
-│   └── manage.py                 # CLI de Django
-│
-├── 📂 frontend/                   # Aplicación React
-│   ├── 📂 src/
-│   │   ├── 📂 components/        # Componentes React
-│   │   ├── 📂 context/           # Estado global
-│   │   └── 📂 services/          # API y WebSocket
-│   └── package.json
-│
-├── 🚀 start-backend.ps1          # Iniciar backend
-├── 🚀 start-frontend.ps1         # Iniciar frontend
-├── 🚀 start-simulator.ps1        # Iniciar simulador
-├── 🛑 stop-all.ps1               # Detener todo
-│
-└── 📄 README.md                  # Este archivo
-```
-
----
-
-## 🛠️ Solución de Problemas
-
-### ❌ Error: "Puerto 8000 ya está en uso"
-
-**Solución:**
+**Windows (PowerShell):**
 ```powershell
-# Encontrar el proceso
-netstat -ano | findstr :8000
-
-# Matar el proceso (reemplaza <PID> con el número que obtuviste)
-taskkill /PID <PID> /F
-```
-
-### ❌ Error: "Animal matching query does not exist"
-
-**Problema:** No hay animales en la base de datos.
-
-**Solución:**
-```bash
-cd backend
-python populate_db.py
-```
-
-### ❌ Los animales no se mueven en el mapa
-
-**Verifica:**
-1. ✅ El simulador está ejecutándose (terminal 3)
-2. ✅ En los logs del backend ves "Telemetría recibida"
-3. ✅ La consola del navegador (F12) no muestra errores
-
-### ❌ El frontend no se conecta al backend
-
-**Solución:**
-1. Verifica que el backend esté en puerto 8000
-2. Revisa que no haya errores en los logs del backend
-3. Verifica tu firewall/antivirus
-
-### 🔍 Diagnóstico del Sistema
-
-Para ver el estado completo del sistema:
-
-```bash
-cd backend
-python utils/diagnostico_sistema.py
-```
-
-Esto te mostrará:
-- Total de animales y sus geocercas
-- Registros de telemetría
-- Alertas pendientes
-- Estado general
-
-**📖 Más soluciones:** Ver [INICIO-RAPIDO.md](INICIO-RAPIDO.md#-solución-de-problemas)
-
----
-
-## 🔧 Comandos Útiles
-
-### Limpiar Datos
-
-**Limpiar telemetría:**
-```bash
-cd backend
-python manage.py shell -c "from api.models import Telemetria; Telemetria.objects.all().delete(); print('✓ Limpiado')"
-```
-
-**Limpiar alertas:**
-```bash
-cd backend
-python manage.py shell -c "from api.models import Alerta; Alerta.objects.all().delete(); print('✓ Limpiado')"
-```
-
-### Comandos de Django
-
-**Crear migraciones:**
-```bash
-python manage.py makemigrations
-python manage.py migrate
-```
-
-**Crear superusuario:**
-```bash
-python manage.py createsuperuser
-```
-
-**Acceder al shell:**
-```bash
-python manage.py shell
+.\start-simulator.ps1
 ```
 
 ---
 
-## 📊 Estado del Proyecto
+## Tests, linter y cobertura
 
-**✅ SISTEMA 100% FUNCIONAL**
+**Backend (desde `backend/` con `SECRET_KEY` definida en `.env` o entorno):**
+```bash
+ruff check .
+python manage.py check
+python manage.py makemigrations --check --dry-run
+coverage run manage.py test
+coverage report --fail-under=80
+```
+Suite actual: **48 tests** (API, matriz RBAC, WebSocket con `WebsocketCommunicator`, servicio de alertas/cooldown, restricciones DB, exportación CSV y analítica) con **92% de cobertura de líneas** medida sobre el código de aplicación (omitiendo migraciones, tests, comandos CLI y scripts utilitarios según `backend/.coveragerc`).
 
-El sistema ha sido probado exhaustivamente y está listo para:
-
-- ✅ Monitoreo en tiempo real de ganado
-- ✅ Generación y gestión de alertas
-- ✅ Visualización geográfica precisa
-- ✅ Gestión de múltiples geocercas
-- ✅ Panel de administración completo
-
-**Métricas verificadas:**
-- ⚡ Actualización de posiciones cada 3 segundos
-- ⚡ Signos vitales cada 2-5 segundos
-- ⚡ Latencia WebSocket < 50ms
-- ⚡ 100% de precisión geográfica
-
-**📊 Ver detalles:** [REPORTE-PRUEBA-SISTEMA-COMPLETO.md](REPORTE-PRUEBA-SISTEMA-COMPLETO.md)
-
----
-
-## 📄 Licencia
-
-Proyecto Integrado CAMPORT  
-Todos los derechos reservados © 2025
+**Frontend (desde `frontend/`):**
+```bash
+npm test
+npm run build
+```
+Suite actual: **1 test** de Vitest + Testing Library verificando el redireccionamiento a login para visitantes no autenticados, y build de producción Vite sin errores.
 
 ---
 
-## 🆘 Soporte
+## Equipo, aporte propio y uso de IA
 
-¿Necesitas ayuda?
-
-1. 📖 Lee [INICIO-RAPIDO.md](INICIO-RAPIDO.md)
-2. 🔍 Ejecuta `python utils/diagnostico_sistema.py`
-3. 📋 Revisa [ESTRUCTURA-PROYECTO.md](ESTRUCTURA-PROYECTO.md)
-4. 🐛 Abre un issue en GitHub
+- **Autoría del repositorio:** Proyecto académico desarrollado por **Boris Baier (`BorBP`)** (único autor registrado en el historial Git del repositorio).
+- **Aporte y trabajo de endurecimiento:** Migración a Django 5.2 LTS, configuración por entorno sin secretos en código, control de acceso por rol (RBAC), autenticación JWT por subprotocolo WebSocket + validación estricta de telemetría, eliminación de duplicados, extracción del servicio puro de alertas con cooldown determinista, optimización SQL sin N+1, constraints en BD, endpoint analítico MTTR/especie, migración de CRA a Vite/Vitest y pipeline de CI en GitHub Actions.
+- **Uso de IA:** Se utilizaron asistentes de IA como apoyo en refactoring, redacción de pruebas unitarias/integración y documentación; cada cambio fue verificado ejecutando el ciclo TDD (falla previa y pase posterior), `ruff`, `coverage` y los checks de CI.
 
 ---
 
-<p align="center">
-  <b>¿Listo para empezar?</b><br>
-  Sigue la <a href="#-instalación-inicial">Guía de Instalación</a> y en 5 minutos tendrás el sistema funcionando 🚀
-</p>
+## Límites conocidos
+
+- **Simulación de hardware:** Los datos provienen del comando `simulate_collars`; no hay drivers ni protocolos de hardware físico (LoRaWAN/BLE/GPS real).
+- **Channel layer en memoria:** `CHANNEL_LAYERS` usa `InMemoryChannelLayer`, válido para desarrollo y un único proceso ASGI; un despliegue multi-worker en producción requiere Redis (`channels_redis`).
+- **Base de datos por defecto:** SQLite para desarrollo local; para concurrencia alta en producción configurar `DATABASE_URL` hacia PostgreSQL.
+- **Cobertura frontend mínima:** Actualmente el frontend cuenta con prueba de humo de ruteo/autenticación y verificación de build; no incluye aún pruebas E2E automatizadas con navegador ni captura de pantalla/GIF adjunta en el repositorio.
 
 ---
 
-**Última actualización:** Noviembre 2025 | **Versión:** 8.0
+## Licencia
+
+Este proyecto se distribuye bajo la licencia [MIT](LICENSE).
