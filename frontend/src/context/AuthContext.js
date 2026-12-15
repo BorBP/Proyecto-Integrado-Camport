@@ -29,9 +29,9 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const login = async (username, password) => {
+  const signIn = async (requestTokens) => {
     try {
-      await authService.login(username, password);
+      await requestTokens();
       await loadUser();
       return { success: true };
     } catch (error) {
@@ -39,13 +39,16 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const login = (username, password) => signIn(() => authService.login(username, password));
+  const demoLogin = (rol) => signIn(() => authService.demoLogin(rol));
+
   const logout = () => {
     authService.logout();
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading }}>
+    <AuthContext.Provider value={{ user, login, demoLogin, logout, loading }}>
       {children}
     </AuthContext.Provider>
   );

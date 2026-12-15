@@ -19,13 +19,23 @@ api.interceptors.request.use(
   }
 );
 
+const saveTokens = ({ access, refresh }) => {
+  if (access) {
+    localStorage.setItem('token', access);
+    localStorage.setItem('refresh', refresh);
+  }
+};
+
 export const authService = {
   login: async (username, password) => {
     const response = await axios.post(`${API_URL}/token/`, { username, password });
-    if (response.data.access) {
-      localStorage.setItem('token', response.data.access);
-      localStorage.setItem('refresh', response.data.refresh);
-    }
+    saveTokens(response.data);
+    return response.data;
+  },
+
+  demoLogin: async (rol) => {
+    const response = await axios.post(`${API_URL}/demo/login/`, { rol });
+    saveTokens(response.data);
     return response.data;
   },
   

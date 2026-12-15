@@ -1,0 +1,64 @@
+.demo-banner {
+  margin: 0;
+  padding: 8px 16px;
+  background: var(--color-text);
+  color: #ffffff;
+  font-size: 13px;
+  text-align: center;
+}
+
+.demo-paused {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px;
+  text-align: center;
+}
+
+.demo-paused h1,
+.demo-paused p {
+  margin: 0;
+  max-width: 44ch;
+}
+
+.demo-paused button,
+.demo-access button {
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid var(--color-primary);
+  border-radius: 6px;
+  background: var(--color-primary);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.demo-access {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 24px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.demo-access p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.demo-access button + button {
+  background: var(--color-surface);
+  color: var(--color-primary);
+}
+
+.demo-access button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

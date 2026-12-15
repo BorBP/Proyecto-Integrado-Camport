@@ -1,0 +1,8 @@
+.venv
+.env
+.env.*
+db.sqlite3*
+__pycache__
+.coverage
+htmlcov
+api/tests

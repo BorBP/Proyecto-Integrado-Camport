@@ -6,9 +6,10 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
-from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.permissions import IsAdminUser, IsAuthenticated
+from rest_framework.decorators import action, api_view, authentication_classes, permission_classes
+from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import Alerta, AlertaUsuario, Animal, Geocerca, Reporte, Telemetria, User
 from .pagination import OptionalPageNumberPagination
@@ -22,6 +23,7 @@ from .serializers import (
     TelemetriaSerializer,
     UserSerializer,
 )
+from .services.demo import obtener_usuario_demo
 from .services.reportes import (
     calcular_estadisticas_reportes,
     construir_csv_reportes,
@@ -41,6 +43,23 @@ def _apply_date_range(queryset, params, *, field_name, start_key='desde', end_ke
     if hasta_dt is not None:
         queryset = queryset.filter(**{f'{field_name}__lte': hasta_dt})
     return queryset
+
+
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def demo_login(request):
+    """Entrega tokens de una cuenta ficticia. No existe fuera de la demo pública."""
+    if not settings.DEMO_MODE:
+        raise Http404
+
+    rol = request.data.get('rol') if isinstance(request.data, dict) else None
+    user = obtener_usuario_demo(rol)
+    if user is None:
+        return Response({'detail': 'Rol de demo inválido'}, status=status.HTTP_400_BAD_REQUEST)
+
+    refresh = RefreshToken.for_user(user)
+    return Response({'access': str(refresh.access_token), 'refresh': str(refresh)})
 
 
 class UserViewSet(viewsets.ModelViewSet):

@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { DEMO_MODE } from '../../config/env';
 import Icon from '../common/Icons';
+import '../demo/DemoSession.css';
 import './LoginForm.css';
 
 const LoginForm = () => {
@@ -9,7 +11,7 @@ const LoginForm = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login } = useAuth();
+  const { login, demoLogin } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -28,6 +30,21 @@ const LoginForm = () => {
     setLoading(false);
   };
 
+  const handleDemo = async (rol) => {
+    setError('');
+    setLoading(true);
+
+    const result = await demoLogin(rol);
+
+    if (result.success) {
+      navigate('/');
+    } else {
+      setError('La demo está iniciando. Espera unos segundos e intenta de nuevo.');
+    }
+
+    setLoading(false);
+  };
+
   return (
     <main className="login-container">
       <div className="login-card">
@@ -35,6 +52,17 @@ const LoginForm = () => {
           <Icon name="cow" size={24} />
           <span>Sistema de Monitoreo de Ganado</span>
         </h2>
+        {DEMO_MODE && (
+          <div className="demo-access">
+            <p>Prueba el sistema sin registrarte. La primera carga puede tardar unos segundos.</p>
+            <button type="button" disabled={loading} onClick={() => handleDemo('administrador')}>
+              Entrar como administrador
+            </button>
+            <button type="button" disabled={loading} onClick={() => handleDemo('trabajador')}>
+              Entrar como trabajador
+            </button>
+          </div>
+        )}
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label htmlFor="login-username">Usuario:</label>
