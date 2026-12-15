@@ -4,7 +4,8 @@ import L from 'leaflet';
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
-import { geocercaService, animalService } from '../../services/api';
+import { geocercaService } from '../../services/api';
+import Icon from '../common/Icons';
 import './GeofenceEditor.css';
 
 // Fix para los iconos de Leaflet
@@ -40,6 +41,17 @@ const GeofenceEditor = () => {
     }
   }, [selectedGeofence]);
 
+  useEffect(() => {
+    if (!showModal) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setShowModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showModal]);
+
   const loadGeocercas = async () => {
     try {
       const data = await geocercaService.getAll();
@@ -51,12 +63,6 @@ const GeofenceEditor = () => {
     } catch (error) {
       console.error('Error loading geocercas:', error);
     }
-  };
-
-  const handleVertexClick = (index) => {
-    setEditingVertex(index);
-    setShowModal(true);
-    setNewCoord(null);
   };
 
   const handleVertexDrag = (index, newPosition) => {
@@ -73,8 +79,8 @@ const GeofenceEditor = () => {
     }
 
     try {
-      setMessage('Aplicando cambios y reposicionando animales...');
-      
+      setMessage('Aplicando cambios y reposicionando animales…');
+
       // Actualizar geocerca en el backend
       await geocercaService.update(selectedGeofence.id, {
         ...selectedGeofence,
@@ -83,14 +89,14 @@ const GeofenceEditor = () => {
 
       // Recargar geocercas
       await loadGeocercas();
-      
+
       setHasChanges(false);
-      setMessage('✓ Geocerca actualizada. Los animales se reposicionarán automáticamente.');
-      
+      setMessage('Geocerca actualizada. Los animales se reposicionarán automáticamente.');
+
       // Limpiar mensaje después de 5 segundos
       setTimeout(() => setMessage(''), 5000);
     } catch (error) {
-      setMessage('❌ Error al actualizar la geocerca');
+      setMessage('Error al actualizar la geocerca');
       console.error(error);
     }
   };
@@ -199,9 +205,12 @@ const GeofenceEditor = () => {
 
       <div className="geofence-controls">
         <div className="geofence-list">
-          <h3>Geocercas Disponibles ({geocercas.length})</h3>
-          <button 
-            onClick={() => setShowCreateForm(!showCreateForm)} 
+          <h3>
+            Geocercas Disponibles (<span className="tabular-nums">{geocercas.length}</span>)
+          </h3>
+          <button
+            type="button"
+            onClick={() => setShowCreateForm(!showCreateForm)}
             className="btn-create"
           >
             + Nueva Geocerca
@@ -209,47 +218,76 @@ const GeofenceEditor = () => {
 
           {showCreateForm && (
             <div className="create-form">
+              <label htmlFor="new-geofence-name" className="create-form-label">
+                Nombre de la geocerca
+              </label>
               <input
+                id="new-geofence-name"
                 type="text"
-                placeholder="Nombre de la geocerca"
+                placeholder="Ej. Potrero Norte…"
                 value={newGeofenceName}
                 onChange={(e) => setNewGeofenceName(e.target.value)}
               />
-              <div>
-                <button onClick={handleCreateGeofence} className="btn-save">Crear</button>
-                <button onClick={() => setShowCreateForm(false)} className="btn-cancel">Cancelar</button>
+              <div className="create-form-actions">
+                <button type="button" onClick={handleCreateGeofence} className="btn-save">
+                  Crear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateForm(false)}
+                  className="btn-cancel"
+                >
+                  Cancelar
+                </button>
               </div>
             </div>
           )}
 
           <div className="geocercas-grid">
             {geocercas.map(g => (
-              <div 
-                key={g.id} 
+              <article
+                key={g.id}
                 className={`geocerca-card ${selectedGeofence?.id === g.id ? 'selected' : ''}`}
-                onClick={() => setSelectedGeofence(g)}
               >
-                <h4>{g.nombre}</h4>
-                <p>Animales: {g.animales_count || 0}</p>
-                <p>Estado: <span className={`badge ${g.activa ? 'active' : 'inactive'}`}>
-                  {g.activa ? 'Activa' : 'Inactiva'}
-                </span></p>
-                <p>Puntos: {g.coordenadas?.length || 0}</p>
+                <button
+                  type="button"
+                  className="geocerca-card-select"
+                  aria-pressed={selectedGeofence?.id === g.id}
+                  onClick={() => setSelectedGeofence(g)}
+                >
+                  <span className="geocerca-card-title">{g.nombre}</span>
+                  <span className="geocerca-card-meta tabular-nums">
+                    Animales: {g.animales_count || 0}
+                  </span>
+                  <span className="geocerca-card-meta">
+                    Estado:{' '}
+                    <span className={`badge ${g.activa ? 'active' : 'inactive'}`}>
+                      {g.activa ? 'Activa' : 'Inactiva'}
+                    </span>
+                  </span>
+                  <span className="geocerca-card-meta tabular-nums">
+                    Puntos: {g.coordenadas?.length || 0}
+                  </span>
+                </button>
                 <div className="card-actions">
-                  <button 
-                    onClick={(e) => { e.stopPropagation(); handleToggleActive(g); }}
+                  <button
+                    type="button"
+                    onClick={() => handleToggleActive(g)}
                     className="btn-toggle"
                   >
-                    {g.activa ? '🔴 Desactivar' : '🟢 Activar'}
+                    <Icon name="power" size={14} />
+                    <span>{g.activa ? 'Desactivar' : 'Activar'}</span>
                   </button>
-                  <button 
-                    onClick={(e) => { e.stopPropagation(); handleDeleteGeofence(g.id); }}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteGeofence(g.id)}
                     className="btn-delete"
                   >
-                    🗑️ Eliminar
+                    <Icon name="trash" size={14} />
+                    <span>Eliminar</span>
                   </button>
                 </div>
-              </div>
+              </article>
             ))}
           </div>
         </div>
@@ -258,48 +296,58 @@ const GeofenceEditor = () => {
           <div className="geofence-editor">
             <h3>Editando: {selectedGeofence.nombre}</h3>
             <p className="info">
-              ⚡ Arrastra los marcadores (puntos rojos) para editar la geocerca. 
-              Luego presiona "Aplicar Cambios" para guardar.
+              <Icon name="move" size={15} />
+              <span>
+                Arrastra los marcadores (puntos rojos) para editar la geocerca.
+                Luego presiona &ldquo;Aplicar Cambios&rdquo; para guardar.
+              </span>
             </p>
-            
+
             {hasChanges && (
-              <div className="changes-warning">
-                ⚠️ Hay cambios sin guardar. Los animales se reposicionarán al aplicar cambios.
+              <div className="changes-warning" role="status">
+                <Icon name="alert" size={16} />
+                <span>
+                  Hay cambios sin guardar. Los animales se reposicionarán al aplicar cambios.
+                </span>
               </div>
             )}
-            
+
             <div className="editor-actions">
-              <button 
-                onClick={handleApplyChanges} 
+              <button
+                type="button"
+                onClick={handleApplyChanges}
                 className="btn-apply-changes"
                 disabled={!hasChanges}
               >
-                ✓ Aplicar Cambios y Actualizar Animales
+                <Icon name="check" size={15} />
+                <span>Aplicar Cambios y Actualizar Animales</span>
               </button>
-              <button 
-                onClick={handleCancelChanges} 
+              <button
+                type="button"
+                onClick={handleCancelChanges}
                 className="btn-cancel-changes"
                 disabled={!hasChanges}
               >
-                ✕ Descartar Cambios
+                <Icon name="x" size={15} />
+                <span>Descartar Cambios</span>
               </button>
             </div>
-            
+
             <div className="map-editor">
-              <MapContainer 
-                center={[-38.8444, -72.2946]} 
-                zoom={14} 
+              <MapContainer
+                center={[-38.8444, -72.2946]}
+                zoom={14}
                 style={{ height: '400px', width: '100%' }}
               >
                 <TileLayer
                   url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
-                
+
                 {/* Polígono con coordenadas temporales */}
                 <Polygon
                   positions={editingCoords.map(c => [c.lat, c.lng])}
-                  pathOptions={{ 
-                    color: hasChanges ? 'orange' : 'blue', 
+                  pathOptions={{
+                    color: hasChanges ? '#d97706' : '#1d4ed8',
                     fillOpacity: 0.2,
                     weight: hasChanges ? 3 : 2
                   }}
@@ -307,11 +355,10 @@ const GeofenceEditor = () => {
 
                 {/* Marcadores arrastrables */}
                 {editingCoords.map((coord, index) => {
-                  // Crear un icono personalizado para los vértices
                   const vertexIcon = new L.Icon({
                     iconUrl: 'data:image/svg+xml;base64,' + btoa(`
                       <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
-                        <circle cx="10" cy="10" r="8" fill="red" stroke="white" stroke-width="2"/>
+                        <circle cx="10" cy="10" r="8" fill="#dc2626" stroke="white" stroke-width="2"/>
                         <text x="10" y="14" text-anchor="middle" fill="white" font-size="10" font-weight="bold">${index + 1}</text>
                       </svg>
                     `),
@@ -333,9 +380,9 @@ const GeofenceEditor = () => {
                       }}
                     >
                       <Popup>
-                        Vértice {index + 1}<br/>
-                        Lat: {coord.lat.toFixed(6)}<br/>
-                        Lng: {coord.lng.toFixed(6)}<br/>
+                        Vértice {index + 1}<br />
+                        Lat: {coord.lat.toFixed(6)}<br />
+                        Lng: {coord.lng.toFixed(6)}<br />
                         <small>Arrastra para mover</small>
                       </Popup>
                     </Marker>
@@ -344,7 +391,7 @@ const GeofenceEditor = () => {
               </MapContainer>
             </div>
 
-            <div className="coords-list">
+            <div className="coords-list tabular-nums">
               <h4>Coordenadas del Perímetro:</h4>
               {editingCoords.map((coord, index) => (
                 <div key={index} className="coord-item">
@@ -359,33 +406,50 @@ const GeofenceEditor = () => {
       </div>
 
       {message && (
-        <div className="message-info">
-          {message}
-          <button onClick={() => setMessage('')}>×</button>
+        <div className="message-info" role="status" aria-live="polite">
+          <span>{message}</span>
+          <button
+            type="button"
+            onClick={() => setMessage('')}
+            aria-label="Cerrar mensaje"
+          >
+            <Icon name="x" size={16} />
+          </button>
         </div>
       )}
 
       {/* Modal para editar vértice */}
       {showModal && (
-        <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <h3>Editar Vértice {editingVertex + 1}</h3>
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-vertex-title"
+        >
+          <button
+            type="button"
+            className="modal-backdrop-dismiss"
+            aria-label="Cerrar modal"
+            onClick={() => setShowModal(false)}
+          />
+          <div className="modal-content">
+            <h3 id="modal-vertex-title">Editar Vértice {editingVertex + 1}</h3>
             <p>Haga clic en el mapa para seleccionar la nueva ubicación</p>
-            
+
             <div className="mini-map">
-              <MapContainer 
-                center={selectedGeofence.coordenadas[editingVertex] 
+              <MapContainer
+                center={selectedGeofence.coordenadas[editingVertex]
                   ? [selectedGeofence.coordenadas[editingVertex].lat, selectedGeofence.coordenadas[editingVertex].lng]
                   : [-38.8444, -72.2946]
-                } 
-                zoom={15} 
+                }
+                zoom={15}
                 style={{ height: '300px', width: '100%' }}
               >
                 <TileLayer
                   url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
                 <MapClickHandler onClick={handleMapClick} />
-                
+
                 {newCoord && (
                   <Marker position={[newCoord.lat, newCoord.lng]}>
                     <Popup>Nueva ubicación</Popup>
@@ -395,21 +459,26 @@ const GeofenceEditor = () => {
             </div>
 
             {newCoord && (
-              <div className="new-coord-info">
+              <div className="new-coord-info tabular-nums">
                 <p><strong>Nueva coordenada seleccionada:</strong></p>
                 <p>Lat: {newCoord.lat.toFixed(6)}, Lng: {newCoord.lng.toFixed(6)}</p>
               </div>
             )}
 
             <div className="modal-actions">
-              <button 
-                onClick={handleSaveVertex} 
+              <button
+                type="button"
+                onClick={handleSaveVertex}
                 className="btn-save"
                 disabled={!newCoord}
               >
                 Guardar
               </button>
-              <button onClick={() => setShowModal(false)} className="btn-cancel">
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="btn-cancel"
+              >
                 Cancelar
               </button>
             </div>

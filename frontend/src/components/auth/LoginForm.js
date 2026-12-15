@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import Icon from '../common/Icons';
 import './LoginForm.css';
 
 const LoginForm = () => {
@@ -17,48 +18,64 @@ const LoginForm = () => {
     setLoading(true);
 
     const result = await login(username, password);
-    
+
     if (result.success) {
       navigate('/');
     } else {
       setError(result.error.detail || 'Error al iniciar sesión');
     }
-    
+
     setLoading(false);
   };
 
   return (
-    <div className="login-container">
+    <main className="login-container">
       <div className="login-card">
-        <h2>🐄 Sistema de Monitoreo de Ganado</h2>
+        <h2 className="login-title">
+          <Icon name="cow" size={24} />
+          <span>Sistema de Monitoreo de Ganado</span>
+        </h2>
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label>Usuario:</label>
+            <label htmlFor="login-username">Usuario:</label>
             <input
+              id="login-username"
+              name="username"
               type="text"
+              autoComplete="username"
+              spellCheck={false}
+              autoCapitalize="none"
+              autoCorrect="off"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               required
-              placeholder="Ingrese su usuario"
+              placeholder="Ingrese su usuario…"
             />
           </div>
           <div className="form-group">
-            <label>Contraseña:</label>
+            <label htmlFor="login-password">Contraseña:</label>
             <input
+              id="login-password"
+              name="password"
               type="password"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              placeholder="Ingrese su contraseña"
+              placeholder="Ingrese su contraseña…"
             />
           </div>
-          {error && <div className="error-message">{error}</div>}
-          <button type="submit" disabled={loading}>
-            {loading ? 'Ingresando...' : 'Iniciar Sesión'}
+          {error && (
+            <div className="error-message" role="alert">
+              {error}
+            </div>
+          )}
+          <button type="submit" className="login-submit" disabled={loading}>
+            {loading ? 'Ingresando…' : 'Iniciar Sesión'}
           </button>
         </form>
       </div>
-    </div>
+    </main>
   );
 };
 

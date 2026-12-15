@@ -7,6 +7,7 @@ import { animalService, geocercaService } from '../../services/api';
 import MapComponent from '../map/MapContainer';
 import NotificationBell from './NotificationBell';
 import AlertasManager from './AlertasManager';
+import Icon, { getAnimalIconName } from '../common/Icons';
 import './UserDashboard.css';
 
 const UserDashboard = () => {
@@ -44,7 +45,7 @@ const UserDashboard = () => {
         animalService.getAll(),
         geocercaService.getAll().catch(() => [])
       ]);
-      
+
       setAnimales(animalesData);
       setGeocercas(geocercasData);
     } catch (error) {
@@ -82,89 +83,126 @@ const UserDashboard = () => {
 
   return (
     <div className="dashboard-container">
-      <div className="dashboard-header">
-        <h1>🐄 CAMPORT - Monitor de Ganado en Tiempo Real</h1>
+      <header className="dashboard-header">
+        <h1 className="dashboard-title">
+          <Icon name="cow" size={24} />
+          <span>CAMPORT - Monitor de Ganado en Tiempo Real</span>
+        </h1>
         <div className="header-actions">
-          <div className="connection-status">
-            <span className={`status-indicator ${isConnected ? 'connected' : 'disconnected'}`}></span>
-            {isConnected ? 'Conectado' : 'Desconectado'}
+          <div
+            className={`connection-status ${isConnected ? 'connected' : 'disconnected'}`}
+            role="status"
+            aria-live="polite"
+          >
+            <Icon name={isConnected ? 'check' : 'alert'} size={14} />
+            <span>{isConnected ? 'Conectado' : 'Desconectado'}</span>
           </div>
-          
+
           <div className="view-selector">
-            <button 
+            <button
+              type="button"
               className={`view-btn ${activeView === 'mapa' ? 'active' : ''}`}
+              aria-pressed={activeView === 'mapa'}
               onClick={() => setActiveView('mapa')}
             >
-              🗺️ Mapa
+              <Icon name="map" size={16} />
+              <span>Mapa</span>
             </button>
-            <button 
+            <button
+              type="button"
               className={`view-btn ${activeView === 'alertas' ? 'active' : ''}`}
+              aria-pressed={activeView === 'alertas'}
               onClick={() => setActiveView('alertas')}
             >
-              📋 Alertas/Reportes
+              <Icon name="clipboard" size={16} />
+              <span>Alertas/Reportes</span>
             </button>
           </div>
-          
+
           <NotificationBell />
           {user?.is_staff && (
-            <button onClick={() => navigate('/admin')} className="btn-admin">
-              ⚙️ Admin
+            <button type="button" onClick={() => navigate('/admin')} className="btn-admin">
+              <Icon name="settings" size={16} />
+              <span>Admin</span>
             </button>
           )}
           <div className="user-info">
-            <span>👤 {user?.username}</span>
+            <Icon name="user" size={15} />
+            <span>{user?.username}</span>
             {user?.is_staff && <span className="admin-badge">Admin</span>}
           </div>
-          <button onClick={logout} className="btn-logout">Cerrar Sesión</button>
+          <button type="button" onClick={logout} className="btn-logout">
+            Cerrar Sesión
+          </button>
         </div>
-      </div>
+      </header>
 
-      <div className="dashboard-content">
+      <main className="dashboard-content">
         {activeView === 'mapa' ? (
           <>
-            <div className="sidebar">
-              <h3>Animales Monitoreados ({animales.length})</h3>
+            <aside className="sidebar">
+              <h3>
+                Animales Monitoreados (<span className="tabular-nums">{animales.length}</span>)
+              </h3>
               <div className="animal-list">
                 {animales.map(animal => (
-                  <div
+                  <button
+                    type="button"
                     key={animal.collar_id}
                     className={`animal-card ${selectedAnimal?.collar_id === animal.collar_id ? 'selected' : ''}`}
+                    aria-pressed={selectedAnimal?.collar_id === animal.collar_id}
                     onClick={() => setSelectedAnimal(animal)}
                   >
-                    <div className="animal-emoji">
-                      {animal.tipo_animal === 'OVINO' ? '🐑' : animal.tipo_animal === 'BOVINO' ? '🐄' : '🐎'}
-                    </div>
-                    <div className="animal-info">
-                      <strong>{animal.display_id || animal.collar_id}</strong>
-                      <p>{animal.tipo_animal} - {animal.raza}</p>
+                    <span className="animal-icon-badge" aria-hidden="true">
+                      <Icon name={getAnimalIconName(animal.tipo_animal)} size={24} />
+                    </span>
+                    <span className="animal-info">
+                      <strong className="animal-name">{animal.display_id || animal.collar_id}</strong>
+                      <span className="animal-meta">{animal.tipo_animal} - {animal.raza}</span>
                       {animal.geocerca_nombre && (
-                        <p className="geocerca-info">📍 {animal.geocerca_nombre}</p>
+                        <span className="geocerca-info">
+                          <Icon name="pin" size={13} />
+                          <span>{animal.geocerca_nombre}</span>
+                        </span>
                       )}
-                      <div className="vitals">
-                        <span>🌡️ {animal.temperatura_corporal ? `${animal.temperatura_corporal}°C` : 'N/A'}</span>
-                        <span>❤️ {animal.frecuencia_cardiaca ? `${animal.frecuencia_cardiaca} lpm` : 'N/A'}</span>
-                      </div>
-                    </div>
-                  </div>
+                      <span className="vitals tabular-nums">
+                        <span className="vital-item">
+                          <Icon name="thermometer" size={13} />
+                          <span>{animal.temperatura_corporal ? `${animal.temperatura_corporal}°C` : 'N/A'}</span>
+                        </span>
+                        <span className="vital-item">
+                          <Icon name="heart" size={13} />
+                          <span>{animal.frecuencia_cardiaca ? `${animal.frecuencia_cardiaca} lpm` : 'N/A'}</span>
+                        </span>
+                      </span>
+                    </span>
+                  </button>
                 ))}
               </div>
-            </div>
+            </aside>
 
-            <div className="map-section">
+            <section className="map-section" aria-label="Mapa de animales en tiempo real">
               <MapComponent
                 animales={animales}
                 geocercas={geocercas}
                 onAnimalClick={setSelectedAnimal}
               />
-            </div>
+            </section>
 
             {selectedAnimal && (
-              <div className="details-panel">
+              <aside className="details-panel" aria-label="Detalles del animal seleccionado">
                 <div className="panel-header">
                   <h3>Detalles del Animal</h3>
-                  <button onClick={() => setSelectedAnimal(null)} className="btn-close">×</button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAnimal(null)}
+                    className="btn-close"
+                    aria-label="Cerrar detalles del animal"
+                  >
+                    <Icon name="x" size={18} />
+                  </button>
                 </div>
-                <div className="panel-content">
+                <div className="panel-content tabular-nums">
                   <h4>{selectedAnimal.display_id || selectedAnimal.collar_id}</h4>
                   <p><strong>Collar ID:</strong> {selectedAnimal.collar_id}</p>
                   <p><strong>Tipo:</strong> {selectedAnimal.tipo_animal}</p>
@@ -182,7 +220,7 @@ const UserDashboard = () => {
                   <p><strong>Frecuencia Cardíaca:</strong> {selectedAnimal.frecuencia_cardiaca ? `${selectedAnimal.frecuencia_cardiaca} lpm` : 'N/A'}</p>
                   <p><strong>Ubicación:</strong> {selectedAnimal.latitud ? `${selectedAnimal.latitud.toFixed(4)}, ${selectedAnimal.longitud.toFixed(4)}` : 'N/A'}</p>
                 </div>
-              </div>
+              </aside>
             )}
           </>
         ) : (
@@ -190,7 +228,7 @@ const UserDashboard = () => {
             <AlertasManager />
           </div>
         )}
-      </div>
+      </main>
     </div>
   );
 };

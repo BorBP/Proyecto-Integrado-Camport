@@ -2,62 +2,73 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
-  background: #f5f5f5;
+  height: 100dvh;
+  background: var(--color-bg);
 }
 
 .admin-header {
-  background: white;
-  padding: 15px 30px;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+  background: var(--color-surface);
+  padding: max(14px, env(safe-area-inset-top)) 24px 14px 24px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  box-shadow: var(--shadow-sm);
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
-.admin-header h1 {
+.admin-title {
   margin: 0;
-  font-size: 24px;
-  color: #333;
+  font-size: 1.35rem;
+  color: var(--color-text);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-wrap: balance;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 15px;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .btn-dashboard {
-  padding: 8px 20px;
-  background: #667eea;
-  color: white;
+  padding: 8px 16px;
+  background: var(--color-primary);
+  color: #ffffff;
   border: none;
-  border-radius: 5px;
+  border-radius: 6px;
   cursor: pointer;
-  transition: background 0.3s;
-}
-
-.btn-dashboard:hover {
-  background: #5568d3;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background-color 150ms var(--ease-out), transform 120ms var(--ease-out);
 }
 
 .btn-logout {
-  padding: 8px 20px;
-  background: #f44336;
-  color: white;
+  padding: 8px 16px;
+  background: var(--color-danger);
+  color: #ffffff;
   border: none;
-  border-radius: 5px;
+  border-radius: 6px;
   cursor: pointer;
-  transition: background 0.3s;
-}
-
-.btn-logout:hover {
-  background: #d32f2f;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background-color 150ms var(--ease-out), transform 120ms var(--ease-out);
 }
 
 .user-info {
-  padding: 8px 15px;
-  background: #f5f5f5;
-  border-radius: 20px;
+  padding: 6px 12px;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--color-text);
 }
 
 .admin-content {
@@ -65,39 +76,90 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-height: 0;
 }
 
 .tabs {
-  background: white;
+  background: var(--color-surface);
   display: flex;
-  border-bottom: 2px solid #eee;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--color-border-subtle);
 }
 
 .tab {
-  padding: 15px 30px;
+  padding: 14px 24px;
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 16px;
-  color: #666;
-  transition: all 0.3s;
+  font-size: 15px;
+  color: var(--color-text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: color 160ms var(--ease-out), background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), transform 120ms var(--ease-out);
   border-bottom: 3px solid transparent;
 }
 
-.tab:hover {
-  background: #f9f9f9;
-  color: #333;
-}
-
 .tab.active {
-  color: #667eea;
-  border-bottom-color: #667eea;
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
   font-weight: 600;
 }
 
 .tab-content {
   flex: 1;
   overflow: auto;
-  padding: 30px;
-  background: white;
+  overscroll-behavior: contain;
+  padding: 24px;
+  background: var(--color-surface);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-dashboard:hover {
+    background: var(--color-primary-hover);
+  }
+
+  .btn-logout:hover {
+    background: var(--color-danger-hover);
+  }
+
+  .tab:hover {
+    background: var(--color-surface-subtle);
+    color: var(--color-text);
+  }
+}
+
+.btn-dashboard:active,
+.btn-logout:active,
+.tab:active {
+  transform: scale(0.97);
+}
+
+@media (max-width: 768px) {
+  .admin-header {
+    padding: max(12px, env(safe-area-inset-top)) 16px 12px 16px;
+  }
+
+  .tab {
+    padding: 12px 14px;
+    font-size: 14px;
+  }
+
+  .tab-content {
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-dashboard,
+  .btn-logout,
+  .tab {
+    transition: none;
+  }
+
+  .btn-dashboard:active,
+  .btn-logout:active,
+  .tab:active {
+    transform: none;
+  }
 }

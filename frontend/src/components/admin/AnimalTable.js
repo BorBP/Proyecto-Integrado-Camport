@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { animalService, geocercaService } from '../../services/api';
+import Icon from '../common/Icons';
 import './Tables.css';
 
 const AnimalTable = () => {
@@ -93,7 +94,7 @@ const AnimalTable = () => {
     <div className="table-container">
       <div className="table-header">
         <h2>Gestión de Ganado</h2>
-        <button onClick={() => setShowForm(!showForm)} className="btn-add">
+        <button type="button" onClick={() => setShowForm(!showForm)} className="btn-add">
           {showForm ? 'Cancelar' : '+ Nuevo Animal'}
         </button>
       </div>
@@ -102,20 +103,23 @@ const AnimalTable = () => {
         <form onSubmit={handleSubmit} className="form-card">
           <div className="form-row">
             <div className="form-group">
-              <label>ID del Collar*</label>
+              <label htmlFor="animal-collar">ID del Collar*</label>
               <input
+                id="animal-collar"
                 type="text"
+                spellCheck={false}
                 value={formData.collar_id}
-                onChange={(e) => setFormData({...formData, collar_id: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, collar_id: e.target.value })}
                 required
-                disabled={editing}
+                disabled={Boolean(editing)}
               />
             </div>
             <div className="form-group">
-              <label>Tipo de Animal*</label>
+              <label htmlFor="animal-type">Tipo de Animal*</label>
               <select
+                id="animal-type"
                 value={formData.tipo_animal}
-                onChange={(e) => setFormData({...formData, tipo_animal: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, tipo_animal: e.target.value })}
                 required
               >
                 <option value="OVINO">Ovino</option>
@@ -127,20 +131,23 @@ const AnimalTable = () => {
 
           <div className="form-row">
             <div className="form-group">
-              <label>Raza*</label>
+              <label htmlFor="animal-breed">Raza*</label>
               <input
+                id="animal-breed"
                 type="text"
                 value={formData.raza}
-                onChange={(e) => setFormData({...formData, raza: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, raza: e.target.value })}
                 required
               />
             </div>
             <div className="form-group">
-              <label>Edad (años)*</label>
+              <label htmlFor="animal-age">Edad (años)*</label>
               <input
+                id="animal-age"
                 type="number"
+                inputMode="numeric"
                 value={formData.edad}
-                onChange={(e) => setFormData({...formData, edad: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, edad: e.target.value })}
                 required
                 min="0"
               />
@@ -149,21 +156,24 @@ const AnimalTable = () => {
 
           <div className="form-row">
             <div className="form-group">
-              <label>Peso (kg)*</label>
+              <label htmlFor="animal-weight">Peso (kg)*</label>
               <input
+                id="animal-weight"
                 type="number"
+                inputMode="decimal"
                 step="0.1"
                 value={formData.peso_kg}
-                onChange={(e) => setFormData({...formData, peso_kg: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, peso_kg: e.target.value })}
                 required
                 min="0"
               />
             </div>
             <div className="form-group">
-              <label>Sexo*</label>
+              <label htmlFor="animal-sex">Sexo*</label>
               <select
+                id="animal-sex"
                 value={formData.sexo}
-                onChange={(e) => setFormData({...formData, sexo: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, sexo: e.target.value })}
                 required
               >
                 <option value="M">Macho</option>
@@ -174,19 +184,21 @@ const AnimalTable = () => {
 
           <div className="form-row">
             <div className="form-group">
-              <label>Color*</label>
+              <label htmlFor="animal-color">Color*</label>
               <input
+                id="animal-color"
                 type="text"
                 value={formData.color}
-                onChange={(e) => setFormData({...formData, color: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, color: e.target.value })}
                 required
               />
             </div>
             <div className="form-group">
-              <label>Geocerca Asignada</label>
+              <label htmlFor="animal-geofence">Geocerca Asignada</label>
               <select
+                id="animal-geofence"
                 value={formData.geocerca}
-                onChange={(e) => setFormData({...formData, geocerca: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, geocerca: e.target.value })}
               >
                 <option value="">Sin geocerca</option>
                 {geocercas.map(g => (
@@ -209,47 +221,61 @@ const AnimalTable = () => {
         </form>
       )}
 
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>ID Display</th>
-            <th>Collar ID</th>
-            <th>Tipo</th>
-            <th>Raza</th>
-            <th>Edad</th>
-            <th>Peso</th>
-            <th>Sexo</th>
-            <th>Geocerca</th>
-            <th>Acciones</th>
-          </tr>
-        </thead>
-        <tbody>
-          {animales.map(animal => (
-            <tr key={animal.collar_id}>
-              <td><strong>{animal.display_id || '-'}</strong></td>
-              <td>{animal.collar_id}</td>
-              <td>
-                <span className={`badge badge-${animal.tipo_animal.toLowerCase()}`}>
-                  {animal.tipo_animal}
-                </span>
-              </td>
-              <td>{animal.raza}</td>
-              <td>{animal.edad} años</td>
-              <td>{animal.peso_kg} kg</td>
-              <td>{animal.sexo === 'M' ? 'Macho' : 'Hembra'}</td>
-              <td>{animal.geocerca_nombre || 'Sin asignar'}</td>
-              <td>
-                <button onClick={() => handleEdit(animal)} className="btn-edit">
-                  ✏️
-                </button>
-                <button onClick={() => handleDelete(animal.collar_id)} className="btn-delete">
-                  🗑️
-                </button>
-              </td>
+      <div className="table-scroll">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>ID Display</th>
+              <th>Collar ID</th>
+              <th>Tipo</th>
+              <th>Raza</th>
+              <th>Edad</th>
+              <th>Peso</th>
+              <th>Sexo</th>
+              <th>Geocerca</th>
+              <th>Acciones</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {animales.map(animal => (
+              <tr key={animal.collar_id}>
+                <td><strong>{animal.display_id || '-'}</strong></td>
+                <td className="tabular-nums">{animal.collar_id}</td>
+                <td>
+                  <span className={`badge badge-${animal.tipo_animal.toLowerCase()}`}>
+                    {animal.tipo_animal}
+                  </span>
+                </td>
+                <td>{animal.raza}</td>
+                <td className="tabular-nums">{animal.edad} años</td>
+                <td className="tabular-nums">{animal.peso_kg} kg</td>
+                <td>{animal.sexo === 'M' ? 'Macho' : 'Hembra'}</td>
+                <td>{animal.geocerca_nombre || 'Sin asignar'}</td>
+                <td>
+                  <div className="table-actions">
+                    <button
+                      type="button"
+                      onClick={() => handleEdit(animal)}
+                      className="btn-edit"
+                      aria-label={`Editar animal ${animal.display_id || animal.collar_id}`}
+                    >
+                      <Icon name="edit" size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(animal.collar_id)}
+                      className="btn-delete"
+                      aria-label={`Eliminar animal ${animal.display_id || animal.collar_id}`}
+                    >
+                      <Icon name="trash" size={16} />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };
