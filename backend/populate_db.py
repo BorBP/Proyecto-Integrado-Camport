@@ -127,8 +127,8 @@ def create_animals(geocerca):
 
 def main():
     # Evita cargar datos ficticios o generar cuentas demo fuera de desarrollo (T016)
-    if not settings.DEBUG:
-        raise RuntimeError('populate_db solo se puede ejecutar con DEBUG=True')
+    if not (settings.DEBUG or settings.DEMO_MODE):
+        raise RuntimeError('populate_db solo se puede ejecutar con DEBUG=True o DEMO_MODE=True')
 
     print('Poblando base de datos de desarrollo...')
     generated_credentials = create_users()

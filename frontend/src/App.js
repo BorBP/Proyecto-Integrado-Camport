@@ -3,6 +3,8 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AuthProvider } from './context/AuthContext';
 import RequireAuth from './components/auth/RequireAuth';
 import LoginForm from './components/auth/LoginForm';
+import DemoSession from './components/demo/DemoSession';
+import { DEMO_MODE } from './config/env';
 import './App.css';
 
 // Carga diferida de paneles pesados (Leaflet y gestión CRUD) solo tras autenticar.
@@ -10,7 +12,7 @@ const UserDashboard = lazy(() => import('./components/dashboard/UserDashboard'))
 const AdminDashboard = lazy(() => import('./components/admin/AdminDashboard'));
 
 function App() {
-  return (
+  const app = (
     <AuthProvider>
       <Router>
         <Suspense
@@ -44,6 +46,8 @@ function App() {
       </Router>
     </AuthProvider>
   );
+
+  return DEMO_MODE ? <DemoSession>{app}</DemoSession> : app;
 }
 
 export default App;

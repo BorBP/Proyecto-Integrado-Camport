@@ -35,6 +35,9 @@ if not SECRET_KEY:
 # DEBUG desactivado por defecto para no exponer trazas ni rutas de prueba
 DEBUG = env.bool('DEBUG', default=False)
 
+# Demo pública: habilita el ingreso sin contraseña a cuentas con datos ficticios
+DEMO_MODE = env.bool('DEMO_MODE', default=False)
+
 ALLOWED_HOSTS = env.list(
     'ALLOWED_HOSTS',
     default=['localhost', '127.0.0.1'] if DEBUG else [],

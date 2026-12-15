@@ -10,6 +10,7 @@ from .views import (
     ReporteViewSet,
     TelemetriaViewSet,
     UserViewSet,
+    demo_login,
     simulate_emergency,
 )
 
@@ -24,6 +25,7 @@ router.register(r'reportes', ReporteViewSet)
 
 urlpatterns = [
     path('', include(router.urls)),
+    path('demo/login/', demo_login, name='demo_login'),
 ]
 
 # La ruta de simulación solo existe en desarrollo (R06)
