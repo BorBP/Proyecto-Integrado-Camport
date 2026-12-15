@@ -8,6 +8,8 @@
 
 Plataforma fullstack para monitoreo ganadero en tiempo real: visualización geográfica sobre mapas Leaflet, geocercas poligonales con Shapely, evaluación de signos vitales por WebSocket, gestión de alertas por rol y analítica operacional.
 
+**[Probar la demo](https://camport-demo.vercel.app)**: entra con un clic como administrador o trabajador, sin registrarte. Puedes borrar, editar y resolver lo que quieras: los datos son ficticios y vuelven al inicio cuando la demo se apaga por falta de uso.
+
 > **Aviso sobre los datos de telemetría:** En esta versión **los collares son simulados por software** mediante `python manage.py simulate_collars`. No se conecta hardware GPS/LoRaWAN real.
 
 ![Demo de CAMPORT: animales en movimiento sobre la geocerca, alertas de fiebre, resolución hacia reportes y panel de administración](docs/assets/camport-demo.gif)
@@ -179,16 +181,27 @@ python manage.py makemigrations --check --dry-run
 coverage run manage.py test
 coverage report --fail-under=80
 ```
-Suite actual: **48 tests** (API, matriz RBAC, WebSocket con `WebsocketCommunicator`, servicio de alertas/cooldown, restricciones DB, exportación CSV y analítica) con **92% de cobertura de líneas** medida sobre el código de aplicación (omitiendo migraciones, tests, comandos CLI y scripts utilitarios según `backend/.coveragerc`).
+Suite actual: **53 tests** (API, matriz RBAC, WebSocket con `WebsocketCommunicator`, servicio de alertas/cooldown, restricciones DB, exportación CSV y analítica) con **92% de cobertura de líneas** medida sobre el código de aplicación (omitiendo migraciones, tests, comandos CLI y scripts utilitarios según `backend/.coveragerc`).
 
 **Frontend (desde `frontend/`):**
 ```bash
 npm test
 npm run build
 ```
-Suite actual: **6 tests** de Vitest + Testing Library verificando el redireccionamiento a login para visitantes no autenticados, etiquetas accesibles y controles semánticos de tablero/tablas, más build de producción Vite sin errores (`React.lazy` para `/user` y `/admin`).
+Suite actual: **11 tests** de Vitest + Testing Library verificando el redireccionamiento a login para visitantes no autenticados, etiquetas accesibles y controles semánticos de tablero/tablas, más build de producción Vite sin errores (`React.lazy` para `/user` y `/admin`).
 
 ---
+
+El script [`.github/test.sh`](.github/test.sh) corre ambas suites con una sola orden.
+
+## Demo pública
+
+[`vercel.json`](vercel.json) publica el frontend junto a un contenedor ([`backend/Dockerfile`](backend/Dockerfile)) que reúne la API, el WebSocket y el simulador, con una base SQLite descartable.
+
+- El ingreso sin contraseña (`/api/demo/login/`) existe solo con `DEMO_MODE=true`; fuera de la demo responde 404.
+- Las cuentas demo no tienen contraseña utilizable ni permisos de superusuario, y cada ingreso repara la suya si alguien la borró.
+- La página se pausa a los 15 minutos, o tras un minuto en una pestaña oculta, para no mantener encendido el servidor.
+- Si hay más de una instancia activa, dos visitantes pueden ver datos distintos.
 
 ## Equipo, aporte propio y uso de IA
 
