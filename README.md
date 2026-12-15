@@ -10,6 +10,10 @@ Plataforma fullstack para monitoreo ganadero en tiempo real: visualización geog
 
 > **Aviso sobre los datos de telemetría:** En esta versión **los collares son simulados por software** mediante `python manage.py simulate_collars`. No se conecta hardware GPS/LoRaWAN real.
 
+![Demo de CAMPORT: animales en movimiento sobre la geocerca, alertas de fiebre, resolución hacia reportes y panel de administración](docs/assets/camport-demo.gif)
+
+*Demo local de 30 segundos con datos simulados: mapa en tiempo real, alertas, resolución con observaciones, historial de reportes y gestión de usuarios.*
+
 ---
 
 ## Qué problema resuelve
@@ -199,7 +203,7 @@ Suite actual: **1 test** de Vitest + Testing Library verificando el redirecciona
 - **Simulación de hardware:** Los datos provienen del comando `simulate_collars`; no hay drivers ni protocolos de hardware físico (LoRaWAN/BLE/GPS real).
 - **Channel layer en memoria:** `CHANNEL_LAYERS` usa `InMemoryChannelLayer`, válido para desarrollo y un único proceso ASGI; un despliegue multi-worker en producción requiere Redis (`channels_redis`).
 - **Base de datos por defecto:** SQLite para desarrollo local; para concurrencia alta en producción configurar `DATABASE_URL` hacia PostgreSQL.
-- **Cobertura frontend mínima:** Actualmente el frontend cuenta con prueba de humo de ruteo/autenticación y verificación de build; no incluye aún pruebas E2E automatizadas con navegador ni captura de pantalla/GIF adjunta en el repositorio.
+- **Cobertura frontend mínima:** Actualmente el frontend cuenta con prueba de humo de ruteo/autenticación y verificación de build; no incluye aún pruebas E2E automatizadas con navegador. El flujo completo se verificó manualmente en navegador (ver GIF de demo).
 
 ---
 
